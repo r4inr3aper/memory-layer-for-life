@@ -16,6 +16,8 @@ from app.domain.memory_policy import clean_title
 
 URL_MAX_CHARS: Final = 2000
 TITLE_MAX_CHARS: Final = 120
+# Saved links per user. Links are small, but nothing that grows from chat should be unbounded.
+MAX_SAVED_LINKS: Final = 25
 
 _SCHEME: Final = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
 _HOST: Final = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$|^localhost$", re.I)

@@ -7,7 +7,7 @@
  */
 
 import { Platform, StyleSheet, type TextStyle, type ViewStyle } from "react-native";
-import { Easing } from "react-native-reanimated";
+import { cubicBezier, Easing } from "react-native-reanimated";
 import { Colors } from "./colors";
 
 export { Colors } from "./colors";
@@ -111,6 +111,15 @@ export const Spacing = {
 export const ScreenMargin = 16;
 
 /**
+ * A CSS-transition easing curve. React Native's `StyleSheet` types only admit a string or a
+ * function for `transitionTimingFunction`, while Reanimated reads a `cubicBezier()` object
+ * there; this is the one place that gap is bridged.
+ */
+function cssBezier(x1: number, y1: number, x2: number, y2: number): string {
+  return cubicBezier(x1, y1, x2, y2) as unknown as string;
+}
+
+/**
  * Motion. Press feedback answers in the same frame and lasts 120 ms; anything a finger
  * moved settles on a spring that carries its velocity; nothing UI eases in.
  */
@@ -121,10 +130,12 @@ export const Motion = {
   easeInOut: Easing.bezier(0.77, 0, 0.175, 1),
   // The iOS sheet curve.
   easeSheet: Easing.bezier(0.32, 0.72, 0, 1),
-  // The same curves for Reanimated CSS transitions.
+  // The same curves for Reanimated CSS transitions. They must be `cubicBezier()` objects:
+  // Reanimated rejects a raw "cubic-bezier(...)" string (only linear, ease, ease-in,
+  // ease-out, ease-in-out, and step-start/end are valid strings) and throws on mount.
   css: {
-    easeOut: "cubic-bezier(0.23, 1, 0.32, 1)",
-    easeInOut: "cubic-bezier(0.77, 0, 0.175, 1)",
+    easeOut: cssBezier(0.23, 1, 0.32, 1),
+    easeInOut: cssBezier(0.77, 0, 0.175, 1),
   },
   duration: {
     press: 120,

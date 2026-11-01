@@ -67,6 +67,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: variant.name,
     slug: config.slug ?? "zoop",
     scheme: variant.scheme,
+    // Android push needs Firebase (google-services.json). Without it expo-notifications
+    // throws a native "FirebaseApp is not initialized" error that kills the app, so the
+    // app reads this flag and leaves push off instead.
+    extra: {
+      ...config.extra,
+      androidPushConfigured: Boolean(googleServicesFile),
+    },
     ios: { ...config.ios, bundleIdentifier: variant.id },
     android: {
       ...config.android,

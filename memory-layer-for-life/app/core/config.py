@@ -236,6 +236,23 @@ class Settings(BaseSettings):
     BROWSERBASE_BASE_URL: str = "https://api.browserbase.com"
     BROWSERBASE_RUN_TIMEOUT_SECONDS: float = Field(default=240.0, gt=0)
 
+    # Reading links the user shares (the read_url tool): free, from this server, with no
+    # outside service. It fetches only public web addresses (private and internal ones are
+    # refused) and only in chats. Turn it off with false.
+    URL_READER_ENABLED: bool = True
+    URL_READER_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0, le=60)
+    # The most of a page that is downloaded, and the most text handed to the model.
+    URL_READER_MAX_BYTES: int = Field(default=2_000_000, ge=10_000, le=10_000_000)
+    URL_READER_MAX_CHARS: int = Field(default=10_000, ge=1_000, le=40_000)
+
+    # Searching the web (the web_search tool). Providers are tried in this order and the
+    # first with results answers: your SearXNG server (open source, free, the whole web;
+    # `docker compose up searxng` starts one), a Brave Search API key, then Wikipedia,
+    # which needs nothing. Turn the tool off with false.
+    WEB_SEARCH_ENABLED: bool = True
+    SEARXNG_URL: str | None = None
+    BRAVE_SEARCH_API_KEY: str | None = None
+
     # The largest request body the API reads. The largest legitimate one is a chat
     # message with three 5 MB files in base64 (about 20 MB); a WhatsApp export is at most
     # 10 MB (about 13.4 MB). Anything larger is refused with 413 before it is buffered.
@@ -355,6 +372,7 @@ class Settings(BaseSettings):
         "SUPABASE_JWKS_URL",
         "COMPOSIO_API_KEY",
         "BROWSERBASE_API_KEY",
+        "BRAVE_SEARCH_API_KEY",
         "SUPABASE_SECRET_KEY",
         "EXPO_PUSH_ACCESS_TOKEN",
         "VOYAGE_API_KEY",
@@ -367,7 +385,7 @@ class Settings(BaseSettings):
             return None
         return v.strip()
 
-    @field_validator("SUPABASE_URL")
+    @field_validator("SUPABASE_URL", "SEARXNG_URL")
     @classmethod
     def normalize_optional_base_url(cls, v: str | None) -> str | None:
         """Blank means unconfigured."""

@@ -90,7 +90,44 @@ export async function readBase64(asset: DocumentPicker.DocumentPickerAsset): Pro
     const dataUrl = await readAsDataUrl(asset.file);
     return dataUrl.slice(dataUrl.indexOf(',') + 1);
   }
-  return new FsFile(asset.uri).base64();
+  return readNativeBase64(asset.uri);
+}
+
+/**
+ * Reads a picked file as base64 on a phone. `File.base64()` is one native call that can be
+ * rejected for a file the picker handed over (an unusual path, or a native module older than
+ * the package), so each fallback reads the same bytes another way before giving up.
+ */
+async function readNativeBase64(uri: string): Promise<string> {
+  const failures: unknown[] = [];
+  try {
+    return await new FsFile(uri).base64();
+  } catch (error) {
+    failures.push(error);
+  }
+  try {
+    return bytesToBase64(await new FsFile(uri).bytes());
+  } catch (error) {
+    failures.push(error);
+  }
+  try {
+    const response = await fetch(uri);
+    return bytesToBase64(new Uint8Array(await response.arrayBuffer()));
+  } catch (error) {
+    failures.push(error);
+  }
+  console.warn('[files] Could not read the picked file:', failures);
+  throw new Error('Could not read that file. Pick it again, or choose a different file.');
+}
+
+const BASE64_CHUNK = 0x8000;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK));
+  }
+  return btoa(binary);
 }
 
 function readAsDataUrl(blob: Blob): Promise<string> {

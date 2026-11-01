@@ -21,7 +21,13 @@ from app.db.base import new_uuid
 from app.db.session import transaction
 from app.domain.enums import LinkKind
 from app.domain.errors import InvalidLinkError, RecordNotFoundError
-from app.domain.links import clean_link_title, default_title, guess_kind, normalize_url
+from app.domain.links import (
+    MAX_SAVED_LINKS,
+    clean_link_title,
+    default_title,
+    guess_kind,
+    normalize_url,
+)
 from app.domain.principal import Principal
 from app.models.saved_link import SavedLink
 from app.repositories.link_repository import LinkRepository
@@ -101,6 +107,11 @@ class LinkService:
                     known.updated_at = now
                     await session.flush()
                     return LinkSave(LinkView.of(known), created=False)
+                if len(await repository.list_for(principal.id)) >= MAX_SAVED_LINKS:
+                    raise InvalidLinkError(
+                        f"You can keep up to {MAX_SAVED_LINKS} links. Delete one in "
+                        "Files & links first."
+                    )
                 link = await repository.add(
                     SavedLink(
                         id=new_uuid(),

@@ -14,6 +14,8 @@ export interface MascotAvatarProps {
   size?: number;
   /** Avatar icon key (see `AGENT_ICONS`); 'cooper' renders the original mascot image */
   icon?: string;
+  /** A photo from the phone; when set it replaces the icon */
+  imageUri?: string | null;
   /** Accent color for emoji avatar backgrounds */
   color?: string;
   /** Optional custom image style */
@@ -23,9 +25,19 @@ export interface MascotAvatarProps {
 export const MascotAvatar: React.FC<MascotAvatarProps> = ({
   size = 54,
   icon = DEFAULT_AGENT_ICON,
+  imageUri,
   color = Colors.primary,
   style,
 }) => {
+  if (imageUri) {
+    return (
+      <Image
+        source={{ uri: imageUri }}
+        style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }, style]}
+        resizeMode="cover"
+      />
+    );
+  }
   const emoji = agentIconEmoji(icon);
   if (emoji) {
     return (

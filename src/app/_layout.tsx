@@ -34,18 +34,21 @@ import {
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { Platform, StyleSheet, useColorScheme, View } from "react-native";
+import { Platform, Pressable, StyleSheet, useColorScheme, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
 import type { NativeStackNavigationOptions } from "expo-router/native-stack";
 import { AppText } from "@/components/ui/AppText";
-import { Button } from "@/components/ui/Button";
 
 configureForegroundNotifications();
 
 // Kept up until the saved session is known; see RootLayout.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
-SplashScreen.setOptions({ duration: 250, fade: true });
+try {
+  SplashScreen.setOptions({ duration: 250, fade: true });
+} catch {
+  // Expo Go's native binary may not include setOptions; the splash still works without it.
+}
 
 // The splash never stays longer than this, even if restoring the session hangs.
 const MAX_SPLASH_MS = 3000;
@@ -65,7 +68,16 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           ? error.message
           : "Zoop ran into a problem. Try again, and if it keeps happening, close and reopen the app."}
       </AppText>
-      <Button title="Try again" onPress={retry} containerStyle={styles.errorButton} />
+      {/* A plain Pressable: the recovery screen must not depend on the animation layer
+          whose failure may be what brought us here. */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={retry}
+        style={({ pressed }) => [styles.errorButton, pressed && styles.errorButtonPressed]}>
+        <AppText variant="headline" color="inverse">
+          Try again
+        </AppText>
+      </Pressable>
     </View>
   );
 }
@@ -195,5 +207,14 @@ const styles = StyleSheet.create({
   },
   errorButton: {
     marginTop: 10,
+    minHeight: 50,
+    paddingHorizontal: 32,
+    borderRadius: 25,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.tint,
+  },
+  errorButtonPressed: {
+    opacity: 0.7,
   },
 });

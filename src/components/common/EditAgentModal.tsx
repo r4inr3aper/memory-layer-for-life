@@ -18,10 +18,12 @@ import { AGENT_ICONS } from '@/constants/agentIcons';
 import { AGENT_NAME_MAX_LENGTH, useAgentProfile } from '@/context/AgentProfileContext';
 import { showToast } from '@/context/ToastContext';
 import { getErrorMessage } from '@/lib/api/client';
+import { pickAvatarImage } from '@/lib/customAvatar';
 import { haptic } from '@/lib/haptics';
 import type { AgentProfile } from '@/types';
 import { AppText } from '@/components/ui/AppText';
 import { BottomSheet } from '@/components/ui/BottomSheet';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { MascotAvatar } from './MascotAvatar';
 
 export interface EditAgentModalProps {
@@ -39,11 +41,27 @@ const THEME_COLORS = [
 ];
 
 export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose }) => {
-  const { profile, saveProfile } = useAgentProfile();
+  const { profile, saveProfile, customAvatarUri, setCustomAvatar } = useAgentProfile();
   const [name, setName] = useState(profile.name);
   const [selectedIcon, setSelectedIcon] = useState(profile.icon);
   const [selectedColor, setSelectedColor] = useState(profile.color);
   const [isSaving, setIsSaving] = useState(false);
+  // undefined: the saved photo is unchanged; null: remove it; a string: a newly picked one.
+  const [pendingPhoto, setPendingPhoto] = useState<string | null | undefined>(undefined);
+  const photoUri = pendingPhoto === undefined ? customAvatarUri : pendingPhoto;
+
+  const handleChoosePhoto = async () => {
+    try {
+      const uri = await pickAvatarImage();
+      if (uri) {
+        haptic.selection();
+        setPendingPhoto(uri);
+      }
+    } catch (error) {
+      haptic.error();
+      showToast(getErrorMessage(error, 'Could not use that image'));
+    }
+  };
 
   // Start from the saved profile every time the modal opens.
   const [wasVisible, setWasVisible] = useState(visible);
@@ -53,6 +71,7 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
       setName(profile.name);
       setSelectedIcon(profile.icon);
       setSelectedColor(profile.color);
+      setPendingPhoto(undefined);
     }
   }
 
@@ -68,14 +87,15 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
     if (trimmed !== profile.name) changes.name = trimmed;
     if (selectedIcon !== profile.icon) changes.icon = selectedIcon;
     if (selectedColor !== profile.color) changes.color = selectedColor;
-    if (Object.keys(changes).length === 0) {
+    if (Object.keys(changes).length === 0 && pendingPhoto === undefined) {
       onClose();
       return;
     }
 
     setIsSaving(true);
     try {
-      await saveProfile(changes);
+      if (Object.keys(changes).length > 0) await saveProfile(changes);
+      if (pendingPhoto !== undefined) await setCustomAvatar(pendingPhoto);
       haptic.success();
       showToast('Agent updated');
       onClose();
@@ -103,7 +123,30 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
       }}
       scrollable>
       <View style={styles.avatarSection}>
-        <MascotAvatar size={88} icon={selectedIcon} color={selectedColor} />
+        <MascotAvatar size={88} icon={selectedIcon} imageUri={photoUri} color={selectedColor} />
+        <View style={styles.photoActions}>
+          <PressableScale
+            onPress={() => void handleChoosePhoto()}
+            accessibilityRole="button"
+            accessibilityLabel="Choose a photo from your files">
+            <AppText variant="subheadline" color="tint" weight="600">
+              {photoUri ? 'Change photo' : 'Choose photo'}
+            </AppText>
+          </PressableScale>
+          {photoUri ? (
+            <PressableScale
+              onPress={() => {
+                haptic.light();
+                setPendingPhoto(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Remove the photo">
+              <AppText variant="subheadline" color="destructive" weight="600">
+                Remove
+              </AppText>
+            </PressableScale>
+          ) : null}
+        </View>
       </View>
 
       {/* Name */}
@@ -127,7 +170,7 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
       </AppText>
       <View style={[styles.group, styles.grid, continuous]}>
         {AGENT_ICONS.map((icon) => {
-          const isSelected = selectedIcon === icon.key;
+          const isSelected = selectedIcon === icon.key && !photoUri;
           return (
             <Pressable
               key={icon.key}
@@ -136,6 +179,7 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
                 if (isSelected) return;
                 haptic.selection();
                 setSelectedIcon(icon.key);
+                setPendingPhoto(null);
               }}
               hitSlop={4}
               accessibilityRole="button"
@@ -186,6 +230,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 4,
     marginBottom: 20,
+  },
+  photoActions: {
+    flexDirection: 'row',
+    gap: 24,
+    marginTop: 12,
   },
   group: {
     marginHorizontal: ScreenMargin,

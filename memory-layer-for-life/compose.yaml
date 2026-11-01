@@ -27,5 +27,16 @@ services:
       - .env
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
 
+  # Open-source metasearch for the assistant's web_search tool (set SEARXNG_URL). JSON output
+  # is switched on in deploy/searxng/settings.yml, which public SearXNG servers leave off.
+  searxng:
+    image: searxng/searxng:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      SEARXNG_BASE_URL: http://localhost:8080/
+
 volumes:
   pgdata:

@@ -10,7 +10,11 @@
  */
 
 import { Colors } from '@/constants/colors';
+import { showToast } from '@/context/ToastContext';
+import { getErrorMessage } from '@/lib/api/client';
+import { signInFromUrl } from '@/lib/authRedirect';
 import { supabase } from '@/lib/supabase';
+import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
@@ -20,6 +24,26 @@ const FALLBACK_MS = 4000;
 
 export default function AuthCallbackScreen() {
   const router = useRouter();
+
+  // The link that opened this screen carries the session. The sign-in screen reads it from
+  // the browser's result, but on some devices that result never arrives, so finish here too.
+  const url = Linking.useURL();
+  useEffect(() => {
+    if (!url) return;
+    let cancelled = false;
+    signInFromUrl(url)
+      .then((signedIn) => {
+        if (signedIn && !cancelled) router.replace('/(tabs)/chat');
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        showToast(getErrorMessage(error, 'Could not sign in with Google'));
+        router.replace('/');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url, router]);
 
   useEffect(() => {
     const timer = setTimeout(async () => {

@@ -1,0 +1,19 @@
+# SearXNG for the assistant's web_search tool. Reachable only by this app: keep the port off
+# the public internet (a search engine open to everyone is an invitation to be rate-limited
+# or abused). JSON output is what the app reads; public servers leave it off.
+use_default_settings: true
+
+general:
+  instance_name: "Muse search"
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json
+
+server:
+  # Replace before exposing this beyond your own machine.
+  secret_key: "change-me-before-deploying"
+  limiter: false
+  image_proxy: false

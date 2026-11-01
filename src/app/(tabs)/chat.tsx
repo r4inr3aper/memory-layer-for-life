@@ -17,6 +17,8 @@
 import { AttachmentChips } from "@/components/chat/AttachmentChips";
 import { BriefCard, ReminderCard } from "@/components/chat/LifeCards";
 import { MarkdownText } from "@/components/chat/MarkdownText";
+import { MessageActionMenu } from "@/components/chat/MessageActionMenu";
+import { WalledLinkHint } from "@/components/chat/WalledLinkHint";
 import { ChatBrowserPreview } from "@/components/common/ChatBrowserPreview";
 import { AppText, Button, Card, PressableScale } from "@/components/ui";
 import { Colors } from "@/constants/colors";
@@ -61,7 +63,13 @@ import {
 } from "@/lib/attachmentPicker";
 import { MAX_ATTACHMENTS, formatFileSize } from "@/lib/attachments";
 import { formatScheduleRule, formatTimezone } from "@/lib/formatSchedule";
+import { pasteText } from "@/lib/clipboard";
 import { haptic } from "@/lib/haptics";
+import {
+  PASTED_POST_MIN_CHARS,
+  findWalledLink,
+  textLengthWithoutLinks,
+} from "@/lib/walledLinks";
 import { ChatMessage, formatMessageTime, toUiMessage } from "@/types";
 import {
     Add01Icon,
@@ -97,7 +105,8 @@ import Animated, {
 } from "react-native-reanimated";
 
 const MESSAGE_PAGE_LIMIT = 50;
-const THINKING_TEXT = "Thinking...";
+// The height of the composer's field and attach button, one line tall.
+const COMPOSER_HEIGHT = 40;
 const TYPING_TEXT = "AI is typing...";
 const NO_REPLY_TEXT = "No Response from AI agent, Try Again";
 const LOCAL_ID_PREFIX = "local-";
@@ -139,6 +148,10 @@ export default function ChatScreen() {
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [isPicking, setIsPicking] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  // The message whose Copy / Share menu is open (touch and hold a bubble).
+  // Kept after it closes so the preview does not go blank while the menu fades out.
+  const [menuMessage, setMenuMessage] = useState<ChatMessage | null>(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [typingText, setTypingText] = useState(TYPING_TEXT);
 
   const {
@@ -453,7 +466,8 @@ export default function ChatScreen() {
       {
         id: agentMessageId,
         sender: "agent",
-        text: THINKING_TEXT,
+        // Empty until the reply streams in; the status row under the list shows progress.
+        text: "",
         timestamp,
         pending: true,
         streaming: true,
@@ -494,9 +508,6 @@ export default function ChatScreen() {
         case "tool_started": {
           const activity = `${event.label}...`;
           setTypingText(activity);
-          if (!hasReplyText) {
-            updateReply((msg) => ({ ...msg, text: activity }));
-          }
           break;
         }
         case "browser":
@@ -754,6 +765,25 @@ export default function ChatScreen() {
     }
   };
 
+  // A link to a post that needs a sign-in tells Cooper nothing; until the post itself is
+  // pasted or attached, offer both.
+  const walledLink = findWalledLink(inputText);
+  const showWalledLinkHint =
+    walledLink !== null &&
+    attachments.length === 0 &&
+    textLengthWithoutLinks(inputText) < PASTED_POST_MIN_CHARS;
+
+  const handlePastePostText = async () => {
+    const copied = (await pasteText())?.trim();
+    if (!copied) {
+      haptic.warning();
+      showToast("Copy the post's text first, then tap Paste again.", 3500);
+      return;
+    }
+    haptic.light();
+    setInputText((current) => `${current.trimEnd()}\n\n${copied}`.trimStart());
+  };
+
   const hasDraft = inputText.trim().length > 0 || attachments.length > 0;
   // While dictating, the right button stays the microphone so a tap stops listening.
   const showSendButton = hasDraft && !voice.isListening;
@@ -814,8 +844,12 @@ export default function ChatScreen() {
                 : [];
               const hasCards = !isUser && hasMessageCards(msg);
               // A reply that is only a card shows no empty bubble above it.
+              // A reply still waiting for its first words has no bubble either: the status
+              // row below the messages already says what Cooper is doing.
+              const isAwaitingText = !isUser && Boolean(msg.streaming) && !msg.text;
               const showBubble =
-                Boolean(msg.text || msg.attachments?.length) || !hasCards;
+                !isAwaitingText &&
+                (Boolean(msg.text || msg.attachments?.length) || !hasCards);
               const previous = index > 0 ? visibleMessages[index - 1] : null;
               const bubbleTextColor = isUser
                 ? Colors.chatBubbleUserText
@@ -835,6 +869,16 @@ export default function ChatScreen() {
                   {showBubble ? (
                     <PressableScale
                       onPress={() => showToast(msg.text)}
+                      onLongPress={
+                        msg.text
+                          ? () => {
+                              haptic.medium();
+                              setMenuMessage(msg);
+                              setIsMenuOpen(true);
+                            }
+                          : undefined
+                      }
+                      delayLongPress={350}
                       pressedScale={0.98}
                       hitSlop={0}
                       unstable_pressDelay={BUBBLE_PRESS_DELAY}
@@ -1052,6 +1096,13 @@ export default function ChatScreen() {
           <Animated.View style={keyboardSpacerStyle} />
         </Animated.ScrollView>
 
+        <MessageActionMenu
+          visible={isMenuOpen}
+          text={menuMessage?.text ?? null}
+          isUser={menuMessage?.sender === "user"}
+          onClose={() => setIsMenuOpen(false)}
+        />
+
         {/* Composer, carried on top of the keyboard */}
         <Animated.View style={[styles.composer, keyboardInputStyle]}>
           <AttachmentChips
@@ -1059,17 +1110,28 @@ export default function ChatScreen() {
             onRemove={handleRemoveAttachment}
           />
 
+          {showWalledLinkHint && walledLink ? (
+            <WalledLinkHint
+              site={walledLink.site}
+              agentName={profile.name}
+              onPasteText={() => void handlePastePostText()}
+              onAddScreenshot={() => void handleAttachPress()}
+            />
+          ) : null}
+
           <LayoutAnimationConfig skipEntering>
             <View style={styles.composerRow}>
               {/* Attach images or PDFs */}
-              <ComposerButton
-                icon={Add01Icon}
-                tone="fill"
-                size={34}
-                onPress={handleAttachPress}
-                loading={isPicking}
-                accessibilityLabel="Attach images or PDFs"
-              />
+              <View style={styles.attachAction}>
+                <ComposerButton
+                  icon={Add01Icon}
+                  tone="fill"
+                  size={COMPOSER_HEIGHT - 4}
+                  onPress={handleAttachPress}
+                  loading={isPicking}
+                  accessibilityLabel="Attach images or PDFs"
+                />
+              </View>
 
               {/* The text field, with the microphone or the send button inside it */}
               <View style={[styles.field, continuous]}>
@@ -1080,30 +1142,41 @@ export default function ChatScreen() {
                   placeholder={
                     voice.isListening
                       ? "Listening..."
-                      : `Ask ${profile.name} to read emails, send Slack msgs, or schedule meetings...`
+                      : `Message ${profile.name}`
                   }
                   placeholderTextColor={Colors.placeholder}
                   selectionColor={Colors.tint}
-                  returnKeyType="send"
-                  onSubmitEditing={handleSend}
+                  // Grows with the text like Messages; Return starts a new line and the
+                  // arrow sends.
+                  multiline
+                  textAlignVertical="center"
+                  accessibilityLabel={`Message ${profile.name}`}
                 />
 
                 {showSendButton ? (
-                  <Animated.View key="send" entering={composerActionEntering}>
+                  <Animated.View
+                    key="send"
+                    entering={composerActionEntering}
+                    style={styles.fieldAction}
+                  >
                     <ComposerButton
                       icon={ArrowUp02Icon}
                       tone="send"
-                      size={30}
+                      size={COMPOSER_HEIGHT - 8}
                       onPress={handleSend}
                       accessibilityLabel="Send message"
                     />
                   </Animated.View>
                 ) : (
-                  <Animated.View key="mic" entering={composerActionEntering}>
+                  <Animated.View
+                    key="mic"
+                    entering={composerActionEntering}
+                    style={styles.fieldAction}
+                  >
                     <ComposerButton
                       icon={Mic01Icon}
                       tone={voice.isListening ? "active" : "plain"}
-                      size={30}
+                      size={COMPOSER_HEIGHT - 8}
                       onPress={handleMicPress}
                       accessibilityLabel={
                         voice.isListening ? "Stop voice input" : "Voice input"
@@ -1360,8 +1433,9 @@ function JobDraftCard({
         {draft.role_title ? (
           <DetailRow label="Role" value={draft.role_title} numberOfLines={1} />
         ) : null}
+        {/* The whole email, never cut: this is what will be sent. */}
         <View style={styles.draftBody}>
-          <AppText variant="subheadline" numberOfLines={6}>
+          <AppText variant="subheadline" selectable>
             {draft.body}
           </AppText>
         </View>
@@ -1807,14 +1881,21 @@ const styles = StyleSheet.create({
   // --- Composer
   composer: {
     paddingHorizontal: 12,
-    paddingTop: 6,
+    paddingTop: 8,
     paddingBottom: Platform.OS === "ios" ? 10 : 8,
     backgroundColor: Colors.systemBackground,
   },
   composerRow: {
     flexDirection: "row",
-    alignItems: "center",
+    // Buttons stay on the bottom line while the field grows upward.
+    alignItems: "flex-end",
     gap: 8,
+  },
+  fieldAction: {
+    marginBottom: 4,
+  },
+  attachAction: {
+    marginBottom: 2,
   },
   composerButton: {
     alignItems: "center",
@@ -1823,20 +1904,21 @@ const styles = StyleSheet.create({
   field: {
     flex: 1,
     flexDirection: "row",
-    alignItems: "center",
-    minHeight: 36,
-    paddingLeft: 14,
-    paddingRight: 3,
-    borderRadius: 18,
-    borderWidth: Hairline,
-    borderColor: Colors.separator,
-    backgroundColor: Colors.systemBackground,
+    alignItems: "flex-end",
+    minHeight: COMPOSER_HEIGHT,
+    paddingLeft: 16,
+    paddingRight: 4,
+    borderRadius: COMPOSER_HEIGHT / 2,
+    backgroundColor: Colors.groupedBackground,
   },
   textInput: {
     flex: 1,
     marginRight: 6,
     paddingHorizontal: 0,
-    paddingVertical: Platform.OS === "ios" ? 7 : 5,
+    // About five lines, then it scrolls inside the field.
+    maxHeight: 120,
+    paddingTop: Platform.OS === "ios" ? 10 : 8,
+    paddingBottom: Platform.OS === "ios" ? 10 : 8,
     fontSize: Typography.body.fontSize,
     letterSpacing: Typography.body.letterSpacing,
     color: Colors.label,

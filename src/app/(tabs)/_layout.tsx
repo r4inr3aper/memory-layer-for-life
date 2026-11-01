@@ -21,9 +21,8 @@
  */
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View, useWindowDimensions, type ColorValue } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions, type ColorValue } from 'react-native';
 import { Tabs, usePathname, useRouter } from 'expo-router';
-import { PlatformPressable } from 'expo-router/react-navigation';
 import type { BottomTabBarButtonProps } from 'expo-router/tabs';
 import { Drawer } from 'react-native-drawer-layout';
 import type { LegacyPanGesture } from 'react-native-gesture-handler';
@@ -85,23 +84,33 @@ const TabPressedContext = createContext(false);
 
 /**
  * A tab whose press feedback is the selected pill's shape. The tab bar's default button
- * draws Android's borderless ripple: a circle wider than the pill and spilling past it.
+ * (`PlatformPressable`) attaches Android's native ripple, which draws a rectangle the size
+ * of the whole cell behind the oval pill even when its colour is transparent. A plain
+ * `Pressable` has no ripple and no dimming, so the pill is the only feedback.
  */
 function TabBarButton({
   children,
   style,
+  onPress,
+  onLongPress,
   onPressIn,
   onPressOut,
-  ...props
+  testID,
+  accessibilityLabel,
+  accessibilityState,
+  disabled,
 }: BottomTabBarButtonProps) {
   const [isPressed, setIsPressed] = useState(false);
   return (
-    <PlatformPressable
-      {...props}
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={accessibilityState}
+      testID={testID}
+      disabled={disabled}
+      onPress={onPress}
+      onLongPress={onLongPress}
       style={[style, styles.tabButton]}
-      // Keeps the native ripple invisible; the pill is the feedback instead.
-      pressColor="transparent"
-      pressOpacity={1}
       onPressIn={(event) => {
         setIsPressed(true);
         onPressIn?.(event);
@@ -111,7 +120,7 @@ function TabBarButton({
         onPressOut?.(event);
       }}>
       <TabPressedContext.Provider value={isPressed}>{children}</TabPressedContext.Provider>
-    </PlatformPressable>
+    </Pressable>
   );
 }
 

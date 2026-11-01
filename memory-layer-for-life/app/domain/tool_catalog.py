@@ -131,12 +131,9 @@ TOOL_CATALOG: Final[tuple[ToolSpec, ...]] = (
     ToolSpec(
         slug="linkedin",
         name="LinkedIn",
-        description="Read post content and profile details.",
+        description="Look up your profile and company pages you manage.",
         category="Career",
-        actions=(
-            ToolAction("Read post", "Fetch and summarize a hiring post."),
-            ToolAction("Read profile", "Look up company or person profile details."),
-        ),
+        actions=(ToolAction("Read profile", "Look up your own profile or a company you manage."),),
     ),
     ToolSpec(
         slug="instagram",

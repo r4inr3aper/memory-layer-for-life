@@ -10,6 +10,7 @@ import { Colors } from '@/constants/colors';
 import { DEFAULT_AGENT_ICON, isAgentIconKey } from '@/constants/agentIcons';
 import { isAbortError } from '@/lib/api/client';
 import { getMe, updateMe } from '@/lib/api/me';
+import { loadAvatarPhoto, saveAvatarPhoto } from '@/lib/customAvatar';
 import type { Me, UpdateMeBody } from '@/lib/api/types';
 import { supabase } from '@/lib/supabase';
 import type { AgentProfile } from '@/types';
@@ -34,17 +35,25 @@ interface AgentProfileContextValue {
   isLoaded: boolean;
   /** Saves the given fields. Rejects with an `ApiError` when the server refuses them. */
   saveProfile: (changes: Partial<AgentProfile>) => Promise<void>;
+  /** A photo picked from the phone for the avatar, kept on this device; null for none. */
+  customAvatarUri: string | null;
+  /** Sets or (with null) removes the photo. */
+  setCustomAvatar: (uri: string | null) => Promise<void>;
 }
 
 const AgentProfileContext = createContext<AgentProfileContextValue>({
   profile: DEFAULT_AGENT_PROFILE,
   isLoaded: false,
   saveProfile: async () => {},
+  customAvatarUri: null,
+  setCustomAvatar: async () => {},
 });
 
 export function AgentProfileProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<AgentProfile>(DEFAULT_AGENT_PROFILE);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [customAvatarUri, setCustomAvatarUri] = useState<string | null>(null);
 
   useEffect(() => {
     let userId: string | null = null;
@@ -73,6 +82,7 @@ export function AgentProfileProvider({ children }: { children: React.ReactNode }
       const nextUserId = session?.user.id ?? null;
       if (nextUserId === userId) return;
       userId = nextUserId;
+      setUserId(nextUserId);
 
       if (timer) clearTimeout(timer);
       if (nextUserId) {
@@ -83,6 +93,7 @@ export function AgentProfileProvider({ children }: { children: React.ReactNode }
         controller?.abort();
         setProfile(DEFAULT_AGENT_PROFILE);
         setIsLoaded(false);
+        setCustomAvatarUri(null);
       }
     });
 
@@ -93,6 +104,27 @@ export function AgentProfileProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
+  // The photo belongs to whoever is signed in on this phone.
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void loadAvatarPhoto(userId).then((uri) => {
+      if (!cancelled) setCustomAvatarUri(uri);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const setCustomAvatar = useCallback(
+    async (uri: string | null) => {
+      if (!userId) return;
+      await saveAvatarPhoto(userId, uri, customAvatarUri);
+      setCustomAvatarUri(uri);
+    },
+    [userId, customAvatarUri]
+  );
+
   const saveProfile = useCallback(async (changes: Partial<AgentProfile>) => {
     const body = toUpdateBody(changes);
     if (Object.keys(body).length === 0) return;
@@ -102,8 +134,8 @@ export function AgentProfileProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const value = useMemo(
-    () => ({ profile, isLoaded, saveProfile }),
-    [profile, isLoaded, saveProfile]
+    () => ({ profile, isLoaded, saveProfile, customAvatarUri, setCustomAvatar }),
+    [profile, isLoaded, saveProfile, customAvatarUri, setCustomAvatar]
   );
 
   return <AgentProfileContext.Provider value={value}>{children}</AgentProfileContext.Provider>;

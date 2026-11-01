@@ -40,6 +40,14 @@ from app.integrations.supabase_auth import (
     TokenVerifier,
     http_jwks_fetcher,
 )
+from app.integrations.web_reader import WebReader
+from app.integrations.web_search import (
+    BraveProvider,
+    SearchProvider,
+    SearxngProvider,
+    WebSearch,
+    WikipediaProvider,
+)
 from app.services.account import AccountService
 from app.services.assistant.tools import AssistantToolbox
 from app.services.attachments import AppAttachments
@@ -96,6 +104,8 @@ class AppContainer:
     report_service: ReportService
     # The assistant app.
     http: httpx.AsyncClient
+    # None when URL_READER_ENABLED is false.
+    web_reader: WebReader | None
     background: BackgroundWork
     token_verifier: TokenVerifier | None
     user_service: UserService
@@ -140,6 +150,8 @@ class AppContainer:
         await self.evaluation_service.shutdown()
         await self.anthropic_manager.close()
         await self.http.aclose()
+        if self.web_reader is not None:
+            await self.web_reader.aclose()
         await self.engine.dispose()
 
 
@@ -210,6 +222,17 @@ def build_container(
     # One HTTP client per process for Supabase, Composio, and Browserbase.
     http = httpx.AsyncClient(timeout=settings.INTEGRATION_TIMEOUT_SECONDS)
     background = BackgroundWork()
+    # Its own client, not the shared one: it must connect only to public addresses.
+    web_reader = (
+        WebReader(
+            timeout_seconds=settings.URL_READER_TIMEOUT_SECONDS,
+            max_bytes=settings.URL_READER_MAX_BYTES,
+            max_chars=settings.URL_READER_MAX_CHARS,
+        )
+        if settings.URL_READER_ENABLED
+        else None
+    )
+    web_search = _web_search(settings, http) if settings.WEB_SEARCH_ENABLED else None
     if token_verifier is None:
         token_verifier = _supabase_verifier(settings, http)
     if composio is None and settings.COMPOSIO_API_KEY is not None:
@@ -293,6 +316,7 @@ def build_container(
     )
     # The user's kept files, attached where the assistant refers to them (ADR-050).
     attachments = AppAttachments(document_service, composio) if composio is not None else None
+    link_service = LinkService(session_factory, clock=clock)
     toolbox = AssistantToolbox(
         connections=tool_connection_service,
         composio=composio,
@@ -302,6 +326,9 @@ def build_container(
         life=life_state_service,
         documents=document_service,
         attachments=attachments,
+        web=web_reader,
+        search=web_search,
+        links=link_service,
         clock=clock,
     )
     if push_client is None and settings.PUSH_NOTIFICATIONS_ENABLED:
@@ -394,6 +421,7 @@ def build_container(
         ),
         report_service=ReportService(PROJECT_ROOT),
         http=http,
+        web_reader=web_reader,
         background=background,
         token_verifier=token_verifier,
         user_service=user_service,
@@ -464,7 +492,7 @@ def build_container(
         ),
         memory_capture=memory_capture,
         document_service=document_service,
-        link_service=LinkService(session_factory, clock=clock),
+        link_service=link_service,
         import_service=ImportService(
             session_factory,
             ingestion_service,
@@ -500,6 +528,18 @@ def build_container(
             clock=clock,
         ),
     )
+
+
+def _web_search(settings: Settings, http: httpx.AsyncClient) -> WebSearch:
+    """The configured search providers in the order they are tried: the user's own SearXNG,
+    a Brave key, then Wikipedia, which needs nothing."""
+    providers: list[SearchProvider] = []
+    if settings.SEARXNG_URL is not None:
+        providers.append(SearxngProvider(http, base_url=settings.SEARXNG_URL))
+    if settings.BRAVE_SEARCH_API_KEY is not None:
+        providers.append(BraveProvider(http, api_key=settings.BRAVE_SEARCH_API_KEY))
+    providers.append(WikipediaProvider(http))
+    return WebSearch(providers)
 
 
 def _supabase_verifier(settings: Settings, http: httpx.AsyncClient) -> TokenVerifier | None:

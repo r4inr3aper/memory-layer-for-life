@@ -50,6 +50,8 @@ from app.integrations.assistant.base import ToolDefinition
 from app.integrations.browserbase import BrowserbaseClient, BrowserRun
 from app.integrations.composio import ComposioClient
 from app.integrations.llm_calls import LlmCallContext
+from app.integrations.web_reader import WebReader
+from app.integrations.web_search import WebSearch
 from app.schemas.message_metadata import (
     BrowserPreview,
     ConnectLink,
@@ -69,6 +71,7 @@ from app.services.assistant.life_tools import (
     ListOpenItemsTool,
     UpdateOpenItemTool,
 )
+from app.services.assistant.link_tools import SaveLinkTool
 from app.services.assistant.prompts import Capabilities
 from app.services.assistant.tool_base import (
     AssistantTool,
@@ -76,9 +79,11 @@ from app.services.assistant.tool_base import (
     ToolOutput,
     invalid_input,
 )
+from app.services.assistant.web_tools import ReadUrlTool, WebSearchTool
 from app.services.attachments import AppAttachments, references
 from app.services.documents import DocumentService, DocumentView
 from app.services.life_state import LifeStateService
+from app.services.links import LinkService
 from app.services.retrieval.documents import memory_type_label
 from app.services.retrieval.engine import RetrievalEngine, RetrievalResult
 from app.services.tool_connections import ToolConnectionService
@@ -928,6 +933,9 @@ class AssistantToolbox:
         life: LifeStateService | None = None,
         documents: DocumentService | None = None,
         attachments: AppAttachments | None = None,
+        web: WebReader | None = None,
+        search: WebSearch | None = None,
+        links: LinkService | None = None,
         sleep: Sleep = asyncio.sleep,
         monotonic: Monotonic = time.monotonic,
         clock: Clock = utc_now,
@@ -948,6 +956,9 @@ class AssistantToolbox:
             if life is not None
             else ()
         )
+        self._save_link = SaveLinkTool(links) if links is not None else None
+        self._read_url = ReadUrlTool(web) if web is not None else None
+        self._web_search = WebSearchTool(search) if search is not None else None
         self._browse = (
             BrowseWebTool(
                 browser, timeout_seconds=browser_timeout_seconds, sleep=sleep, monotonic=monotonic
@@ -972,6 +983,9 @@ class AssistantToolbox:
             memories=self._memories is not None,
             life=bool(self._life_read),
             documents=bool(self._documents),
+            web=self._read_url is not None,
+            search=self._web_search is not None,
+            save_links=self._save_link is not None,
         )
 
     def for_chat(self) -> list[AssistantTool]:
@@ -981,6 +995,12 @@ class AssistantToolbox:
         tools.extend(self._life_read)
         tools.extend(self._life_write)
         tools.extend(self._documents)
+        if self._save_link is not None:
+            tools.append(self._save_link)
+        if self._web_search is not None:
+            tools.append(self._web_search)
+        if self._read_url is not None:
+            tools.append(self._read_url)
         if self._browse is not None:
             tools.append(self._browse)
         tools.extend(self._app_tools)
@@ -991,13 +1011,18 @@ class AssistantToolbox:
         return tools
 
     def for_schedule(self) -> list[AssistantTool]:
-        """No browser and no proposals or connect links (see the module docstring)."""
+        """No browser, no link reading, and no proposals or connect links (see the module
+        docstring): nobody is watching a scheduled run."""
         tools: list[AssistantTool] = []
         if self._memories is not None:
             tools.append(self._memories)
         # Reading the user's list and documents is fine in a run; changing them is not.
         tools.extend(self._life_read)
         tools.extend(self._documents)
+        # Searching sends only a query to a search engine and reads back short snippets. It
+        # cannot fetch an address, so it is allowed where read_url is not.
+        if self._web_search is not None:
+            tools.append(self._web_search)
         tools.extend(self._app_tools)
         return tools
 

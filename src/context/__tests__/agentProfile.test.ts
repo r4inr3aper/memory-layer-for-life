@@ -7,6 +7,12 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), signOut: jest.fn(), onAuthStateChange: jest.fn() } },
 }));
 
+// The device photo lives in AsyncStorage and the file system, which Jest has no native side for.
+jest.mock('@/lib/customAvatar', () => ({
+  loadAvatarPhoto: jest.fn(async () => null),
+  saveAvatarPhoto: jest.fn(async () => undefined),
+}));
+
 function me(overrides: Partial<Me> = {}): Me {
   return {
     id: 'u1',

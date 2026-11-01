@@ -35,7 +35,9 @@
       },
       "env": {
         "APP_VARIANT": "production",
-        "EXPO_PUBLIC_API_URL": "https://muse-api.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://zoop-becw.onrender.com/",
+        "EXPO_PUBLIC_SUPABASE_URL":"https://ixpapqhtgwigjmhpubkn.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_vz5lOHpz6okQQheuKR23FA_gy_ofylx"
       }
     },
     "store": {

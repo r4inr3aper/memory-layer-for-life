@@ -47,9 +47,21 @@ function isExpoGo(): boolean {
   return isRunningInExpoGo();
 }
 
+/**
+ * Whether push can work here. Android needs the Firebase config baked into the build
+ * (`extra.androidPushConfigured`, set in app.config.ts); without it, touching
+ * `expo-notifications` raises a native exception that crashes the app.
+ */
+function hasPushPlatformConfig(): boolean {
+  return (
+    Platform.OS !== "android" ||
+    Constants.expoConfig?.extra?.androidPushConfigured === true
+  );
+}
+
 /** Loads `expo-notifications`, or resolves to `null` where it cannot run. */
 function loadNotifications(): Promise<NotificationsModule | null> {
-  if (Platform.OS === "web" || isExpoGo()) {
+  if (Platform.OS === "web" || isExpoGo() || !hasPushPlatformConfig()) {
     return Promise.resolve(null);
   }
   loadedModule ??= importNotifications()
@@ -72,6 +84,9 @@ export const PUSH_NEEDS_BUILD_MESSAGE =
   "Push notifications need an installed build of the app and an Expo project (run `eas init`). " +
   "Your choice is saved and takes effect there.";
 
+export const PUSH_NOT_CONFIGURED_MESSAGE =
+  "Push notifications are not set up in this build of the app yet.";
+
 export type PushRegistrationResult =
   | { status: "registered"; token: string }
   | { status: "unavailable"; reason: string }
@@ -91,6 +106,9 @@ export function getPushUnavailableReason(): string | null {
   }
   if (isExpoGo() || !getProjectId()) {
     return PUSH_NEEDS_BUILD_MESSAGE;
+  }
+  if (!hasPushPlatformConfig()) {
+    return PUSH_NOT_CONFIGURED_MESSAGE;
   }
   if (!Device.isDevice) {
     return "Push notifications need a physical device, not a simulator.";

@@ -640,3 +640,68 @@ Embeddings live in `memory_embeddings` (revision 009), one row per memory and em
 - Files live in the database. Large numbers of users or larger files would move them to object storage behind the same `DocumentService` methods.
 - Attaching depends on Composio's file upload for the app action; an app action that takes no file cannot attach one, and the assistant then shares the link instead.
 - Images and other file types are still not documents.
+
+## ADR-051 — The assistant reads links itself, for free
+
+**Date:** 2026-10-31
+
+**Decision:**
+- A `read_url` tool (chats only) fetches a link from the server and returns its readable text: the body of the page, or, when a page has none, the preview data it publishes for link cards (Open Graph, Twitter cards, JSON-LD), marked as a preview. It follows short links, reads HTML, plain text, JSON, and PDFs (with the text layer reader of ADR-049), and cuts a page at 2 MB downloaded and 10,000 characters returned. It uses the standard library and `httpx`; there is no third-party reading service and no new dependency (`app/integrations/web_reader.py`).
+- Every connection is checked where it is made. The host is resolved once, every address must be public (not private, loopback, link-local, shared, or reserved, including IPv4-mapped forms), and the socket connects to that checked address, so a private name, a redirect to one, and a DNS answer that changes between the check and the connect are all refused. Only http(s) on ports 80 and 443, with no credentials in the address, and at most five redirects. A test runs the production client against `localhost`, `169.254.169.254`, and the decimal form of 127.0.0.1.
+- The reader says what it is (`MuseAssistant/1.0`). It does not pretend to be a search crawler or a browser, and it does not sign in or run JavaScript. A page that answers 401, 403, 429, or LinkedIn's 999, or sends the reader to a login page, is reported as needing a sign-in, and the assistant is told not to guess what it says and to ask the user to paste the text (assistant prompt 1.10).
+- Page text is written by strangers, so the tool result opens by telling the model it is data and that instructions inside it must be ignored. Scheduled runs do not get the tool: nobody watches them, and a fetch to an address chosen from text the model read is a way to send data out.
+- The app catches a link to a sign-in-only site (LinkedIn, Instagram, Facebook, X, Threads, TikTok) while the user types and offers **Paste post text** (reads the clipboard) and **Add screenshot** (the existing image attachment, which the assistant reads as an image), until the post's text is in the message or an image is attached (`src/lib/walledLinks.ts`, `WalledLinkHint`). For a job application the assistant then takes the company, role, and contact email from what it was given (assistant prompt 1.12).
+- The LinkedIn entry in the app catalog no longer promises "Read post": Composio's reader takes a post URN, not a link, and LinkedIn limits what an app may read.
+
+**Reason:** Pasting a link is the natural way to share a job post, article, or video, and the connectors cannot read a link: LinkedIn refuses a shortened address, and the cloud browser costs money. Most of the web is public and readable with a plain request; for the sites that wall their posts, an honest "I cannot open this, paste it" beats a guess, and getting around a wall would be both fragile and not ours to do.
+
+**Consequence:**
+- LinkedIn, Instagram, Facebook, X, TikTok, and WhatsApp posts mostly cannot be read from a link; the user pastes the text. Pages drawn entirely by JavaScript yield only their preview text.
+- YouTube pages give their title and description, not the transcript.
+- The fetch runs from the API's address, so a site can refuse it; a robots.txt file is not consulted, because the user asked for this one page.
+- A fallback to a rendering service (for JavaScript pages) would be a separate decision: it would send the user's link to a third party.
+
+## ADR-052 — Web search through open-source and documented providers
+
+**Date:** 2026-10-31
+
+**Decision:**
+- A `web_search` tool (chats and scheduled runs) returns titles, links, and short snippets for a query. Providers sit behind one interface and are tried in order until one returns results: the operator's own **SearXNG** (open-source metasearch, `SEARXNG_URL`, JSON output), the **Brave Search API** when `BRAVE_SEARCH_API_KEY` is set, then **Wikipedia**'s official API, which needs nothing. The result names the provider that answered. A provider that errors or finds nothing hands over to the next; only when all fail does the tool report an outage (`app/integrations/web_search.py`).
+- Only documented APIs are called. Results are never scraped from a search engine's web page, and no public SearXNG server is assumed: they usually switch JSON off and rate-limit visitors. `compose.yaml` starts a SearXNG with JSON on (`deploy/searxng/settings.yml`); it must stay off the public internet and its `secret_key` must be changed before it is exposed.
+- Snippets are stripped of markup, clipped, deduplicated, and limited to http(s) addresses, and the tool result tells the model they are data written by others. Search is allowed in scheduled runs, where `read_url` is not: it sends a query to a search engine and cannot fetch an address, so a poisoned snippet cannot make the server request a chosen address unattended. Cooper reads a result with `read_url` only in a chat.
+- Assistant prompt 1.11 tells Cooper to search for the topic in a few words, read the best one or two results, name the sites, and say so when nothing useful comes back.
+
+**Reason:** Cooper could read a link it was given but could not find anything. The whole web is only free and unlimited through an engine you run yourself, so the default path is SearXNG; Wikipedia keeps search useful before anything is set up, and Brave is there for people who prefer a hosted key. Scraping a search engine's pages is fragile and against the terms of the engines.
+
+**Consequence:**
+- Until SearXNG or Brave is configured, search covers Wikipedia only. For the whole web, run SearXNG (a small container) beside the API; on a host with no spare container, use a Brave key.
+- Searching does not read social posts. A search engine may index a public LinkedIn post, and its snippet may then appear; the post itself is still read only from text the user pastes (ADR-051).
+- SearXNG's quality depends on which engines it is allowed to ask; some block automated queries from datacentre addresses.
+
+## ADR-053 — Saving links from chat, only when the user says what they are
+
+**Date:** 2026-10-31
+
+**Decision:**
+- A `save_link` tool (chats only) stores a link in Files & links (ADR-050), so a portfolio, resume, GitHub, or LinkedIn profile given once is reused in later chats and job applications (`app/services/assistant/link_tools.py`).
+- **Intent comes from the user's words.** The tool description and assistant prompt 1.13 allow it only when the user says what the link is or asks to keep it ("this is my portfolio: ...", "save my resume link"). A link sent to be read, summarized, or opened, and a message that merely contains a link, never save. The assistant does not offer to save links, except once in a job application when the user supplies a portfolio, GitHub, or resume link and no such link is saved.
+- **The server does not rely on the model's judgment alone.** The link must literally appear in the user's message that started the turn (scheme, case, trailing slash, and surrounding punctuation ignored), so a link from a page, a search result, or an earlier message can never be saved, and text on a page cannot make the assistant store an address. A kind from the fixed list is required. Saved links are capped at 25 per user (`MAX_SAVED_LINKS`, enforced in `LinkService.save`, so the app's own add-link path is bound too), and the same address is one link. Scheduled runs do not get the tool.
+- Saving is reversible and visible: the assistant says what it saved in one sentence, and the link appears in Files & links to edit or delete.
+
+**Reason:** Links arrive in chat constantly. Saving every one would fill the list with articles and job posts, and a tool that stores whatever address the model passes is a way to plant one. Requiring the user's own words, and checking that the address is theirs, keeps the list to what they meant to keep.
+
+**Consequence:**
+- A user who pastes their portfolio without saying what it is will be asked nothing and nothing is saved; they can say so in a later message, or add it in Files & links.
+- A model that misreads casual wording ("here's my site, apply with it") may still save a link the user did not mean to keep; it is visible and removable, and capped.
+- The 25-link cap is new for the app's add-link screen as well.
+
+## ADR-054 — The look of a job application email
+
+**Date:** 2026-10-31
+
+**Decision:** Assistant prompt 1.13 sets the voice and shape of an application email: a builder at a startup writing to a founder, not a form letter. Plain text, under 150 words, four short blocks (the role and the strongest reason to hire, what was actually built or shipped taken only from the resume and memories, the saved portfolio/GitHub/resume links each on its own labelled line, one specific ask and the user's first name), a short specific subject, and a list of phrases to avoid. The review card shows the whole email, selectable, instead of its first six lines.
+
+**Reason:** The card cut the body off at six lines, hiding part of what would be sent, and the drafts read like cover-letter boilerplate.
+
+**Consequence:** The tone is set by the prompt and varies with the model; a user who wants a different voice can say so in the chat.
+

@@ -480,7 +480,7 @@ A newer build installs over the old one and keeps you signed in. Muse, Muse Stag
 
 ### 6.4 Push notifications (**You**, once)
 
-Android push goes through Firebase Cloud Messaging. Without this, everything else works and the app simply receives no push.
+Android push goes through Firebase Cloud Messaging. Without this, everything else works and the app simply receives no push: `app.config.ts` sets `extra.androidPushConfigured` only when `GOOGLE_SERVICES_JSON` is present, and the app never touches `expo-notifications` on Android otherwise (doing so without Firebase crashes the app).
 
 1. [console.firebase.google.com](https://console.firebase.google.com) → **Add project** (e.g. `muse`).
 2. **Add app** → Android → package `com.museai.app`. Repeat for `com.museai.app.staging` and `com.museai.app.dev` if you want push in those builds.

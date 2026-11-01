@@ -15,10 +15,10 @@ import { Hairline, Motion, Radius, Typography, continuous } from "@/constants/th
 import { showToast } from "@/context/ToastContext";
 import { getErrorMessage } from "@/lib/api/client";
 import { getMe } from "@/lib/api/me";
+import { getAuthRedirectUrl, signInFromUrl } from "@/lib/authRedirect";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { AiSparklesIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
@@ -84,7 +84,7 @@ export default function SignInScreen() {
 
     setLoading(true);
     try {
-      const redirectTo = Linking.createURL("auth/callback");
+      const redirectTo = getAuthRedirectUrl("auth/callback");
       if (__DEV__) {
         // Must be allowed under Supabase > Authentication > URL Configuration > Redirect
         // URLs, or Supabase sends the user to the Site URL (localhost:3000) instead.
@@ -104,27 +104,19 @@ export default function SignInScreen() {
         data.url!,
         redirectTo,
       );
+      if (__DEV__) {
+        console.log("[auth] Browser session ended:", result.type);
+      }
       if (result.type !== "success") return;
 
-      const params = new URLSearchParams(result.url.split("#")[1]);
-      const accessToken = params.get("access_token");
-      const refreshToken = params.get("refresh_token");
-
-      if (!accessToken || !refreshToken) return;
-
-      const { data: sessionData, error: sessionError } =
-        await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
-
-      if (sessionError) throw sessionError;
-
-      if (sessionData.session) {
-        // The backend creates the user on its first request; warm it up, but never block sign-in.
-        void getMe().catch(() => undefined);
-        router.replace("/(tabs)/chat");
+      const signedIn = await signInFromUrl(result.url);
+      if (!signedIn) {
+        throw new Error("Google sign-in did not return a session. Please try again.");
       }
+
+      // The backend creates the user on its first request; warm it up, but never block sign-in.
+      void getMe().catch(() => undefined);
+      router.replace("/(tabs)/chat");
     } catch (error) {
       console.error("Google sign-in failed:", error);
       showToast(getErrorMessage(error, "Could not sign in with Google"));

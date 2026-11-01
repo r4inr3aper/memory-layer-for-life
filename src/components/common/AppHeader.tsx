@@ -44,7 +44,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onMascotPress,
   background = 'plain',
 }) => {
-  const { profile } = useAgentProfile();
+  const { profile, customAvatarUri } = useAgentProfile();
   // On gray, the round buttons are white, as iOS draws them over a grouped list.
   const buttonSurface = background === 'grouped' ? styles.buttonOnGrouped : undefined;
 
@@ -66,7 +66,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         accessibilityRole="button"
         accessibilityLabel={`${profile.name}, edit name and avatar`}
         style={styles.centerCol}>
-        <MascotAvatar size={38} icon={profile.icon} color={profile.color} />
+        <MascotAvatar size={38} icon={profile.icon} imageUri={customAvatarUri} color={profile.color} />
         <View style={styles.nameRow}>
           <AppText variant="caption1" weight="600" numberOfLines={1} style={styles.agentName}>
             {profile.name}
