@@ -98,7 +98,7 @@ def test_history_periods_end_with_the_current_one(
 # --- The assistant's name --------------------------------------------------------------
 
 
-def test_the_assistant_is_called_cooper_until_the_user_renames_it() -> None:
+def test_the_assistant_is_called_zoop_until_the_user_renames_it() -> None:
     default = chat_context(now=NOW, timezone_name="UTC", user_name="Ada", connected_apps=[])
     renamed = chat_context(
         now=NOW, timezone_name="UTC", user_name="Ada", connected_apps=[], assistant_name="Nova"
@@ -113,7 +113,7 @@ def test_the_assistant_is_called_cooper_until_the_user_renames_it() -> None:
         assistant_name="Nova",
     )
 
-    assert "Your name: Cooper." in default
+    assert "Your name: Zoop." in default
     assert "Your name: Nova." in renamed
     assert "Your name: Nova." in scheduled
 

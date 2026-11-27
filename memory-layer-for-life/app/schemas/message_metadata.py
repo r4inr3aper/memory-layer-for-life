@@ -11,6 +11,7 @@ import structlog
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.domain.enums import (
+    AppActionStatus,
     ProposalStatus,
     ScheduleDelivery,
     ScheduleFrequency,
@@ -79,6 +80,39 @@ class JobApplicationDraft(MetadataModel):
     sent_at: datetime | None = None
 
 
+class ActionField(MetadataModel):
+    """One argument of an action, as the card shows it."""
+
+    label: str
+    value: str
+
+
+class AppAction(MetadataModel):
+    """A change in one of the user's apps, held until the user approves it (ADR-058).
+
+    The card is the record: ``fields`` are built from ``arguments`` when the action is
+    held, and Approve runs exactly ``tool_slug`` with ``arguments``, read back from here.
+    The model cannot change either, and nothing in a request can.
+    """
+
+    id: uuid.UUID
+    app: str = Field(description="The connected app, as in the tool catalog.")
+    app_name: str
+    tool_slug: str
+    title: str = Field(description="What the action does, taken from its name.")
+    fields: list[ActionField] = Field(
+        default_factory=list, description="Everything the action will do, in full."
+    )
+    attachments: list[DraftAttachment] = Field(
+        default_factory=list, description="The user's files sent with the action."
+    )
+    arguments: dict[str, object] = Field(default_factory=dict)
+    status: AppActionStatus = AppActionStatus.PENDING
+    error_message: str | None = None
+    created_at: datetime
+    finished_at: datetime | None = None
+
+
 class ScheduleProposal(MetadataModel):
     """A schedule the assistant proposed. It exists only once the user confirms it.
 
@@ -107,6 +141,30 @@ class ScheduleProposal(MetadataModel):
         if self.weekdays:
             return tuple(self.weekdays)
         return (self.weekday,) if self.weekday is not None else ()
+
+
+class FollowUpNote(MetadataModel):
+    """Something the assistant is now staying on, shown under the reply (ADR-061)."""
+
+    follow_up_id: uuid.UUID
+    title: str
+    check_at: datetime
+
+
+class WorkoutNoteLine(MetadataModel):
+    name: str
+    summary: str
+
+
+class WorkoutNote(MetadataModel):
+    """A day's training as logged in chat, shown under the reply (ADR-077). Worked out by
+    code from what was stored, so the card is what the Gym tab holds."""
+
+    on: date
+    title: str
+    exercises: list[WorkoutNoteLine]
+    records: list[str] = Field(default_factory=list)
+    next: str | None = None
 
 
 class AttachmentNote(MetadataModel):
@@ -147,15 +205,41 @@ class BriefNote(MetadataModel):
     follow_ups: list[BriefItemNote] = Field(default_factory=list)
 
 
+class OfferNote(MetadataModel):
+    """A product shown as a card. Only ``report_offer`` writes one, after checking it."""
+
+    product: str
+    price: str | None = None
+    seller: str = ""
+    url: str | None = None
+    availability: str = Field(description="in_stock, out_of_stock, or unknown.")
+    source: str = Field(description="page, search, browser, or screenshot.")
+    checked_at: datetime
+    pick: bool = False
+
+
+class SkillNote(MetadataModel):
+    """The skill a message was part of. Stored by name, so an old message still shows it
+    after the skill changes or is removed."""
+
+    slug: str
+    title: str
+
+
 class MessageMetadata(MetadataModel):
     browser_preview: BrowserPreview | None = None
     connect_link: ConnectLink | None = None
     job_application_draft: JobApplicationDraft | None = None
+    app_actions: list[AppAction] | None = None
+    follow_up: FollowUpNote | None = None
+    workout: WorkoutNote | None = None
     schedule_proposal: ScheduleProposal | None = None
     scheduled_run: ScheduledRunNote | None = None
     attachments: list[AttachmentNote] | None = None
     reminder: ReminderNote | None = None
     brief: BriefNote | None = None
+    skill: SkillNote | None = None
+    offers: list[OfferNote] | None = None
 
     def to_json(self) -> dict[str, object]:
         return self.model_dump(mode="json", exclude_none=True)

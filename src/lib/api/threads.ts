@@ -63,6 +63,19 @@ export function listMessages(
   });
 }
 
+/** A message with the ones said around it, oldest first: where a search result opens. */
+export function messagesAround(
+  threadId: string,
+  messageId: string,
+  params: { before?: number; after?: number } = {},
+  signal?: AbortSignal,
+): Promise<ChatMessage[]> {
+  return apiRequest<ChatMessage[]>(
+    `${threadPath(threadId)}/messages/${encodeURIComponent(messageId)}/around`,
+    { query: { ...params }, signal },
+  );
+}
+
 /** Creates the schedule a message proposed and marks the proposal confirmed. */
 export function confirmProposal(
   threadId: string,
@@ -99,12 +112,41 @@ export function sendJobApplicationDraft(
   });
 }
 
+/**
+ * Runs an action exactly as its card shows it, and returns the updated card. A failure
+ * comes back on the card; a 409 means it was already decided, or is too old.
+ */
+export function approveAppAction(
+  threadId: string,
+  messageId: string,
+  actionId: string,
+): Promise<ChatMessage> {
+  return apiRequest<ChatMessage>(`${actionPath(threadId, messageId, actionId)}/approve`, {
+    method: "POST",
+  });
+}
+
+/** Turns down a held action. Nothing runs, and it can no longer be approved. */
+export function declineAppAction(
+  threadId: string,
+  messageId: string,
+  actionId: string,
+): Promise<ChatMessage> {
+  return apiRequest<ChatMessage>(`${actionPath(threadId, messageId, actionId)}/decline`, {
+    method: "POST",
+  });
+}
+
 export function threadPath(threadId: string): string {
   return `/threads/${encodeURIComponent(threadId)}`;
 }
 
 function proposalPath(threadId: string, messageId: string): string {
   return `${threadPath(threadId)}/messages/${encodeURIComponent(messageId)}/proposal`;
+}
+
+function actionPath(threadId: string, messageId: string, actionId: string): string {
+  return `${threadPath(threadId)}/messages/${encodeURIComponent(messageId)}/actions/${encodeURIComponent(actionId)}`;
 }
 
 function jobDraftPath(threadId: string, messageId: string): string {

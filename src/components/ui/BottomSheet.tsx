@@ -45,7 +45,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Motion, Radius, continuous } from '@/constants/theme';
 import { haptic } from '@/lib/haptics';
 import { AppText } from './AppText';
@@ -103,6 +103,7 @@ export function BottomSheet({
   contentStyle,
   testID,
 }: BottomSheetProps) {
+  const styles = useStyles();
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
@@ -273,6 +274,8 @@ export function BottomSheet({
 }
 
 function BarButton({ action, prominent = false }: { action: SheetAction; prominent?: boolean }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   if (action.loading) {
     return <ActivityIndicator size="small" color={Colors.tint} />;
   }
@@ -294,7 +297,7 @@ function BarButton({ action, prominent = false }: { action: SheetAction; promine
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   root: {
     flex: 1,
   },
@@ -348,6 +351,6 @@ const styles = StyleSheet.create({
   content: {
     paddingTop: 8,
   },
-});
+}));
 
 export default BottomSheet;

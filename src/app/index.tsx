@@ -10,7 +10,7 @@
 import { LaunchScreen } from "@/components/common/LaunchScreen";
 import { AppText } from "@/components/ui/AppText";
 import { PressableScale } from "@/components/ui/PressableScale";
-import { Colors } from "@/constants/colors";
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline, Motion, Radius, Typography, continuous } from "@/constants/theme";
 import { showToast } from "@/context/ToastContext";
 import { getErrorMessage } from "@/lib/api/client";
@@ -29,7 +29,9 @@ import Svg, { Path } from "react-native-svg";
 /**
  * 4-Color Official Google Brand SVG Icon
  */
-const GoogleBrandIcon = ({ size = 22 }: { size?: number }) => (
+const GoogleBrandIcon = ({ size = 22 }: { size?: number }) => {
+  const Colors = usePalette();
+  return (
   <Svg width={size} height={size} viewBox="0 0 24 24">
     <Path
       d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -49,6 +51,7 @@ const GoogleBrandIcon = ({ size = 22 }: { size?: number }) => (
     />
   </Svg>
 );
+};
 
 // Built once. The icon, then the words, then the button rise into place, 70 ms apart.
 const RISE_ICON = FadeInDown.duration(520).easing(Motion.easeOut).delay(60);
@@ -56,6 +59,8 @@ const RISE_TEXT = FadeInDown.duration(520).easing(Motion.easeOut).delay(130);
 const RISE_BUTTON = FadeInDown.duration(520).easing(Motion.easeOut).delay(200);
 
 export default function SignInScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const [loading, setLoading] = useState(false);
   // Until the saved session is known, show the launch screen rather than sign-in.
   const [isCheckingSession, setIsCheckingSession] = useState(true);
@@ -149,7 +154,7 @@ export default function SignInScreen() {
               Zoop
             </AppText>
             <AppText variant="body" color="secondary" align="center" style={styles.tagline}>
-              A personal assistant that remembers what matters to you, and gets things done.
+              Your day at a glance, and everything you think, connected.
             </AppText>
           </Animated.View>
         </View>
@@ -181,7 +186,7 @@ export default function SignInScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.systemBackground,
@@ -228,7 +233,7 @@ const styles = StyleSheet.create({
   },
   button: {
     height: 52,
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.systemBackground,
     borderWidth: Hairline * 2,
     borderColor: Colors.separator,
     borderRadius: Radius.md + 2,
@@ -250,4 +255,4 @@ const styles = StyleSheet.create({
     marginTop: 14,
     maxWidth: 320,
   },
-});
+}));

@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, UpdateTimestampMixin, UUIDMixin
@@ -23,6 +23,10 @@ class PushToken(Base, UUIDMixin, UpdateTimestampMixin):
     )
     token: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     platform: Mapped[str] = mapped_column(String(10), nullable=False)
+    # This device fires reminders itself (ADR-079), so the server must not push them too.
+    local_reminders: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     __table_args__ = (
         CheckConstraint(enum_check("platform", DevicePlatform), name="valid_platform"),

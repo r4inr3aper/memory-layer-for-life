@@ -2,7 +2,7 @@
 and feedback on them.
 
 Nothing here calls a model. Insights are shown to their owner only, so sensitive memories
-count like any other; the Feed never reaches Cooper.
+count like any other; the Feed never reaches Zoop.
 """
 
 from dataclasses import dataclass

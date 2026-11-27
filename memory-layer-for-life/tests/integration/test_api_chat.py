@@ -18,7 +18,14 @@ from app.models.app_user import AppUser
 from app.models.chat_thread import ChatThread
 from app.models.scheduled_task_run import ScheduledTaskRun
 from tests.integration.conftest import AssistantHarness, AssistantHarnessFactory
-from tests.support.app_api import API, confirmed_schedule, main_thread, run_now, stream
+from tests.support.app_api import (
+    API,
+    confirmed_schedule,
+    main_thread,
+    routine_thread,
+    run_now,
+    stream,
+)
 from tests.support.assistant import call, new_principal, say
 
 # --- Sign-in ---------------------------------------------------------------------------
@@ -86,7 +93,7 @@ async def test_the_main_thread_is_created_once(assistant_api: AssistantHarness) 
 
     assert first.json()["id"] == second.json()["id"] == third.json()["id"]
     assert first.json()["kind"] == "main"
-    assert first.json()["title"] == "Main Chat"
+    assert first.json()["title"] == "Zoop"
 
 
 async def test_side_threads_are_listed_newest_activity_first(
@@ -94,21 +101,32 @@ async def test_side_threads_are_listed_newest_activity_first(
 ) -> None:
     headers = assistant_api.sign_in(new_principal())
     await main_thread(assistant_api, headers)
-    older = (await assistant_api.client.post(f"{API}/threads", json={}, headers=headers)).json()
+    empty = (await assistant_api.client.post(f"{API}/threads", json={}, headers=headers)).json()
+    older = (
+        await assistant_api.client.post(f"{API}/threads", json={"title": "Books"}, headers=headers)
+    ).json()
+    assistant_api.model.script(say("Noted."))
+    await stream(assistant_api, headers, older["id"], "A book list")
     assistant_api.clock.advance(minutes=1)
     newer = (
         await assistant_api.client.post(
             f"{API}/threads", json={"title": "Trip planning"}, headers=headers
         )
     ).json()
+    assistant_api.model.script(say("Where to?"))
+    await stream(assistant_api, headers, newer["id"], "Plan a trip")
 
     listing = await assistant_api.client.get(f"{API}/threads?kind=side", headers=headers)
 
     body = listing.json()
     assert body["total"] == 2
     assert [item["id"] for item in body["items"]] == [newer["id"], older["id"]]
+    assert empty["title"] == "New chat"
     assert newer["title"] == "Trip planning"
-    assert older["title"] == "New chat"
+    first = body["items"][0]
+    assert first["message_count"] == 2
+    assert first["last_message"]["role"] == "assistant"
+    assert first["last_message"]["text"] == "Where to?"
 
 
 async def test_side_threads_can_be_deleted_but_the_main_thread_cannot(
@@ -492,7 +510,11 @@ async def test_sending_a_job_draft_without_connection_marks_it_failed(
                 "body": "Hello.",
                 "app": "gmail",
                 "send_tool_slug": "GMAIL_SEND_EMAIL",
-                "send_arguments": {"to": ["jobs@example.com"], "subject": "Application"},
+                "send_arguments": {
+                    "to": ["jobs@example.com"],
+                    "subject": "Application",
+                    "body": "Hello.",
+                },
             },
         ),
         say("Draft ready."),
@@ -511,7 +533,9 @@ async def test_sending_a_job_draft_without_connection_marks_it_failed(
     assert draft["error_message"]
 
 
-async def test_a_message_without_a_job_draft_cannot_be_sent(assistant_api: AssistantHarness) -> None:
+async def test_a_message_without_a_job_draft_cannot_be_sent(
+    assistant_api: AssistantHarness,
+) -> None:
     headers = assistant_api.sign_in(new_principal())
     thread_id = await main_thread(assistant_api, headers)
     assistant_api.model.script(say("hello"))
@@ -639,7 +663,7 @@ async def test_clearing_a_thread_keeps_the_thread_and_its_schedule_s_runs(
     schedule = await confirmed_schedule(assistant_api, headers)
     assistant_api.model.script(say("Result."))
     run = await run_now(assistant_api, headers, schedule["id"])
-    thread_id = await main_thread(assistant_api, headers)
+    thread_id = await routine_thread(assistant_api, headers, schedule["id"])
 
     cleared = await assistant_api.client.delete(
         f"{API}/threads/{thread_id}/messages", headers=headers
@@ -648,7 +672,7 @@ async def test_clearing_a_thread_keeps_the_thread_and_its_schedule_s_runs(
     assert cleared.status_code == 204
     listing = await assistant_api.client.get(f"{API}/threads/{thread_id}/messages", headers=headers)
     assert listing.json()["total"] == 0
-    assert (await main_thread(assistant_api, headers)) == thread_id
+    assert (await routine_thread(assistant_api, headers, schedule["id"])) == thread_id
     async with session_factory() as session:
         stored_run = await session.get(ScheduledTaskRun, uuid.UUID(run["id"]))
     assert stored_run is not None

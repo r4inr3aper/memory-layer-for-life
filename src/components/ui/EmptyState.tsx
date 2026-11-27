@@ -7,7 +7,7 @@
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { AppText } from './AppText';
 import { Button } from './Button';
 
@@ -31,6 +31,8 @@ export function EmptyState({
   compact = false,
   style,
 }: EmptyStateProps) {
+  const styles = useStyles();
+  const Colors = usePalette();
   return (
     <View style={[styles.container, compact && styles.compact, style]}>
       {icon ? (
@@ -58,7 +60,7 @@ export function EmptyState({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   container: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -91,6 +93,6 @@ const styles = StyleSheet.create({
   action: {
     marginTop: 10,
   },
-});
+}));
 
 export default EmptyState;

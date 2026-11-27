@@ -11,10 +11,11 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import { Colors } from '@/constants/colors';
+import { makeStyles } from '@/context/ThemeContext';
 import { Elevation, Motion, Typography, continuous } from '@/constants/theme';
 import { haptic } from '@/lib/haptics';
 import { AppText } from './AppText';
+import { track } from '@/lib/analytics';
 
 export interface SegmentedControlProps<Value extends string> {
   segments: readonly { value: Value; label: string; badge?: number }[];
@@ -34,6 +35,7 @@ export function SegmentedControl<Value extends string>({
   style,
   testID,
 }: SegmentedControlProps<Value>) {
+  const styles = useStyles();
   const [trackWidth, setTrackWidth] = useState(0);
   const reducedMotion = useReducedMotion();
   const index = Math.max(
@@ -72,6 +74,7 @@ export function SegmentedControl<Value extends string>({
             onPress={() => {
               if (selected) return;
               haptic.selection();
+              track('segment', { value: String(segment.value) });
               onChange(segment.value);
             }}>
             <AppText
@@ -93,7 +96,7 @@ export function SegmentedControl<Value extends string>({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   track: {
     height: HEIGHT,
     flexDirection: 'row',
@@ -107,7 +110,7 @@ const styles = StyleSheet.create({
     left: TRACK_PADDING,
     bottom: TRACK_PADDING,
     borderRadius: 7,
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.segmentThumb,
     ...Elevation.raised,
   },
   segment: {
@@ -134,6 +137,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Colors.systemRed,
   },
-});
+}));
 
 export default SegmentedControl;

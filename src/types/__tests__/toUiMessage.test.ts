@@ -15,6 +15,32 @@ function apiMessage(overrides: Partial<ApiChatMessage> = {}): ApiChatMessage {
 }
 
 describe("toUiMessage", () => {
+  it("carries the actions waiting for approval, and nothing when there are none", () => {
+    const action = {
+      id: "action-1",
+      app: "gmail",
+      app_name: "Gmail",
+      tool_slug: "GMAIL_SEND_EMAIL",
+      title: "Send email",
+      fields: [{ label: "To", value: "priya@example.com" }],
+      attachments: [],
+      arguments: { recipient_email: "priya@example.com" },
+      status: "pending" as const,
+      created_at: "2026-11-06T10:00:00Z",
+    };
+
+    expect(
+      toUiMessage(
+        apiMessage({ role: "assistant", metadata: { app_actions: [action] } }),
+      ).appActions,
+    ).toEqual([action]);
+    expect(
+      toUiMessage(apiMessage({ role: "assistant", metadata: { app_actions: [] } }))
+        .appActions,
+    ).toBeUndefined();
+    expect(toUiMessage(apiMessage({ role: "assistant" })).appActions).toBeUndefined();
+  });
+
   it("maps a stored user message", () => {
     const message = toUiMessage(apiMessage());
 

@@ -33,6 +33,7 @@ from app.domain.principal import Principal
 from app.integrations.document_reader import DocumentReader
 from app.integrations.embeddings.base import Embedder, Reranker
 from app.integrations.extraction.base import Extractor
+from app.integrations.mind_reader import MindReader
 from app.main import create_app
 from tests.support.assistant import (
     FakeComposio,
@@ -233,6 +234,7 @@ def assistant_api_with(
         embedder: Embedder | None = None,
         reranker: Reranker | None = None,
         document_reader: DocumentReader | None = None,
+        mind_reader: MindReader | None = None,
         **overrides: object,
     ) -> AbstractAsyncContextManager[AssistantHarness]:
         return _assistant_harness(
@@ -243,6 +245,7 @@ def assistant_api_with(
             embedder=embedder,
             reranker=reranker,
             document_reader=document_reader,
+            mind_reader=mind_reader,
         )
 
     return factory
@@ -258,6 +261,7 @@ async def _assistant_harness(
     embedder: Embedder | None = None,
     reranker: Reranker | None = None,
     document_reader: DocumentReader | None = None,
+    mind_reader: MindReader | None = None,
 ) -> AsyncIterator[AssistantHarness]:
     model = ScriptedAssistantModel()
     verifier = StaticTokenVerifier()
@@ -276,6 +280,7 @@ async def _assistant_harness(
         embedder=embedder,
         reranker=reranker,
         document_reader=document_reader,
+        mind_reader=mind_reader,
         clock=clock,
     )
     async with _serve(container) as client:

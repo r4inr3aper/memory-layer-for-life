@@ -1,6 +1,7 @@
 import hmac
 import ipaddress
 from collections.abc import AsyncGenerator
+from datetime import datetime
 from typing import Annotated, cast
 
 from fastapi import Depends, Request
@@ -12,10 +13,17 @@ from app.domain.errors import (
     AccessNotAllowedError,
     AuthenticationNotConfiguredError,
     AuthenticationRequiredError,
+    DomainError,
     OperatorAccessDeniedError,
+    OwnerOnlyError,
 )
-from app.domain.principal import Principal
-from app.services.account import AccountService
+from app.domain.principal import Principal, is_owner
+from app.domain.skills import SkillCatalog
+from app.services.access import AccessList
+from app.services.account import AccountService, StartOverService
+from app.services.analytics import AnalyticsService
+from app.services.app_actions import AppActionService
+from app.services.channels import ChannelService
 from app.services.chat import ChatService
 from app.services.chat_turns import ChatTurnService
 from app.services.console_queries import ConsoleQueryService
@@ -24,6 +32,8 @@ from app.services.documents import DocumentService
 from app.services.evaluations import EvaluationService
 from app.services.export import ExportService
 from app.services.file_capture import FileCapture
+from app.services.follow_ups import FollowUpService
+from app.services.gym import GymService
 from app.services.imports import ImportService
 from app.services.ingestion import IngestionService
 from app.services.insights import InsightService
@@ -31,7 +41,10 @@ from app.services.life_state import LifeStateService
 from app.services.links import LinkService
 from app.services.memories import MemoryService
 from app.services.memory_review import MemoryReviewService
+from app.services.mind import MindService
+from app.services.moves import MovesService
 from app.services.notifications import PushService
+from app.services.owner import OwnerService
 from app.services.people import PeopleService
 from app.services.playground import PlaygroundService
 from app.services.processing.replay import ReplayService
@@ -41,10 +54,12 @@ from app.services.reports import ReportService
 from app.services.retrieval.engine import RetrievalEngine
 from app.services.schedules import ScheduleService
 from app.services.source_sync import SourceSyncService
+from app.services.story import StoryService
 from app.services.today import TodayService
 from app.services.tool_connections import ToolConnectionService
 from app.services.usage import UsageService
 from app.services.users import UserService
+from app.services.usual_week import UsualWeekService
 
 
 def get_container(request: Request) -> AppContainer:
@@ -143,8 +158,7 @@ async def get_principal(
     if credentials is None:
         raise AuthenticationRequiredError("Sign in to continue.")
     principal = await verifier.verify(credentials.credentials)
-    allowed = container.settings.ACCESS_ALLOWED_EMAILS
-    if allowed and (principal.email is None or principal.email.lower() not in allowed):
+    if not await container.access_list.allows(principal.email):
         raise AccessNotAllowedError
     # Someone is using the app: background loops may poll at their normal pace while the
     # database is awake for them anyway (app.services.pacing).
@@ -154,6 +168,39 @@ async def get_principal(
 
 
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
+
+
+async def get_optional_principal(
+    container: ContainerDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Principal | None:
+    """The signed-in user, or None: for what the app may send before sign-in, such as usage
+    events (ADR-066). A token that does not verify, or a user not on the access list, counts
+    as nobody rather than an error, and no account is created for them here."""
+    verifier = container.token_verifier
+    if verifier is None or credentials is None:
+        return None
+    try:
+        principal = await verifier.verify(credentials.credentials)
+    except DomainError:
+        return None
+    if not await container.access_list.allows(principal.email):
+        return None
+    await container.user_service.ensure(principal)
+    return principal
+
+
+OptionalPrincipalDep = Annotated[Principal | None, Depends(get_optional_principal)]
+
+
+async def get_owner(container: ContainerDep, principal: PrincipalDep) -> Principal:
+    """The signed-in owner of the app (ADR-078). The server decides; the app only asks."""
+    if not is_owner(principal, container.settings.OWNER_EMAILS):
+        raise OwnerOnlyError("This is for the owner of the app.")
+    return principal
+
+
+OwnerDep = Annotated[Principal, Depends(get_owner)]
 
 
 # --- Operator ------------------------------------------------------------------------
@@ -217,8 +264,20 @@ def get_chat_service(container: ContainerDep) -> ChatService:
     return container.chat_service
 
 
+def get_app_action_service(container: ContainerDep) -> AppActionService:
+    return container.app_action_service
+
+
 def get_chat_turn_service(container: ContainerDep) -> ChatTurnService:
     return container.chat_turn_service
+
+
+def get_skill_catalog(container: ContainerDep) -> SkillCatalog:
+    return container.skill_catalog
+
+
+def get_now(container: ContainerDep) -> datetime:
+    return container.clock()
 
 
 def get_schedule_service(container: ContainerDep) -> ScheduleService:
@@ -231,7 +290,10 @@ def get_tool_connection_service(container: ContainerDep) -> ToolConnectionServic
 
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+AppActionServiceDep = Annotated[AppActionService, Depends(get_app_action_service)]
 ChatTurnServiceDep = Annotated[ChatTurnService, Depends(get_chat_turn_service)]
+SkillCatalogDep = Annotated[SkillCatalog, Depends(get_skill_catalog)]
+NowDep = Annotated[datetime, Depends(get_now)]
 ScheduleServiceDep = Annotated[ScheduleService, Depends(get_schedule_service)]
 ToolConnectionServiceDep = Annotated[ToolConnectionService, Depends(get_tool_connection_service)]
 
@@ -244,12 +306,17 @@ def get_account_service(container: ContainerDep) -> AccountService:
     return container.account_service
 
 
+def get_start_over_service(container: ContainerDep) -> StartOverService:
+    return container.start_over_service
+
+
 def get_push_service(container: ContainerDep) -> PushService:
     return container.push_service
 
 
 UsageServiceDep = Annotated[UsageService, Depends(get_usage_service)]
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]
+StartOverServiceDep = Annotated[StartOverService, Depends(get_start_over_service)]
 PushServiceDep = Annotated[PushService, Depends(get_push_service)]
 
 
@@ -296,6 +363,27 @@ def get_insight_service(container: ContainerDep) -> InsightService:
 InsightServiceDep = Annotated[InsightService, Depends(get_insight_service)]
 
 
+def get_moves_service(container: ContainerDep) -> MovesService:
+    return container.moves_service
+
+
+MovesServiceDep = Annotated[MovesService, Depends(get_moves_service)]
+
+
+def get_mind_service(container: ContainerDep) -> MindService:
+    return container.mind_service
+
+
+MindServiceDep = Annotated[MindService, Depends(get_mind_service)]
+
+
+def get_follow_up_service(container: ContainerDep) -> FollowUpService:
+    return container.follow_up_service
+
+
+FollowUpServiceDep = Annotated[FollowUpService, Depends(get_follow_up_service)]
+
+
 def get_today_service(container: ContainerDep) -> TodayService:
     return container.today_service
 
@@ -328,3 +416,52 @@ def get_source_sync_service(container: ContainerDep) -> SourceSyncService:
 ImportServiceDep = Annotated[ImportService, Depends(get_import_service)]
 FileCaptureDep = Annotated[FileCapture, Depends(get_file_capture)]
 SourceSyncServiceDep = Annotated[SourceSyncService, Depends(get_source_sync_service)]
+
+
+def get_analytics_service(container: ContainerDep) -> AnalyticsService:
+    return container.analytics_service
+
+
+AnalyticsServiceDep = Annotated[AnalyticsService, Depends(get_analytics_service)]
+
+
+def get_channel_service(container: ContainerDep) -> ChannelService:
+    return container.channel_service
+
+
+ChannelServiceDep = Annotated[ChannelService, Depends(get_channel_service)]
+
+
+def get_gym_service(container: ContainerDep) -> GymService:
+    return container.gym_service
+
+
+GymServiceDep = Annotated[GymService, Depends(get_gym_service)]
+
+
+def get_access_list(container: ContainerDep) -> AccessList:
+    return container.access_list
+
+
+AccessListDep = Annotated[AccessList, Depends(get_access_list)]
+
+
+def get_usual_week_service(container: ContainerDep) -> UsualWeekService:
+    return container.usual_week_service
+
+
+UsualWeekServiceDep = Annotated[UsualWeekService, Depends(get_usual_week_service)]
+
+
+def get_owner_service(container: ContainerDep) -> OwnerService:
+    return container.owner_service
+
+
+OwnerServiceDep = Annotated[OwnerService, Depends(get_owner_service)]
+
+
+def get_story_service(container: ContainerDep) -> StoryService:
+    return container.story_service
+
+
+StoryServiceDep = Annotated[StoryService, Depends(get_story_service)]

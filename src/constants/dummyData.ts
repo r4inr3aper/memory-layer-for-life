@@ -2,8 +2,7 @@
  * Zoop - Mock Data Datasets
  *
  * Centralized initial state mocks for:
- * 1. Chat conversation messages & Cooper AI responses
- * 2. Sidebar drawer chat sessions & side topics
+ * 1. Chat conversation messages & Zoop AI responses
  * 3. Pre-built prompt idea templates for one-tap agent execution
  * 4. Scheduled autonomous goals and background tasks
  * 5. Third-party workspace connectors
@@ -12,8 +11,6 @@
 import {
     ChatMessage,
     ConnectorItem,
-    IdeaItem,
-    SideChatItem,
     TaskGoalItem,
 } from "@/types";
 
@@ -35,79 +32,6 @@ export const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
     sender: "agent",
     text: "I'd love to help with that. In your own words, what would this health goal be about — what's the change you'd want to see?",
     timestamp: "3:35 PM",
-  },
-];
-
-/**
- * Mock side conversations displayed in the sliding sidebar drawer.
- */
-export const SIDE_CHATS: SideChatItem[] = [
-  {
-    id: "side-1",
-    title: "Creative story after college fight",
-    hasUnreadDot: false,
-  },
-  {
-    id: "side-2",
-    title: "Greet and start conversation",
-    hasUnreadDot: false,
-  },
-  {
-    id: "side-3",
-    title: "Start a health goal",
-    hasUnreadDot: false,
-  },
-  {
-    id: "side-4",
-    title: "Start a productivity goal",
-    hasUnreadDot: true,
-  },
-  {
-    id: "side-5",
-    title: "Start an interests goal",
-    hasUnreadDot: true,
-  },
-];
-
-/**
- * Curated idea templates presented on the Ideas tab.
- */
-export const IDEA_ITEMS: IdeaItem[] = [
-  {
-    id: "idea-1",
-    icon: "🏆",
-    title: "I can build your AI Builder Cup entry package",
-    description:
-      "I can research the AI Builder Cup JAPAC's current rules and judging criteria, then build your submission package around a solo-buildable agentic app: an entry draft, demo script, and deadline checklist. It is listed with...",
-    prompt:
-      "Help me build my AI Builder Cup entry package. Research the rules and build a submission draft, demo script, and checklist.",
-  },
-  {
-    id: "idea-2",
-    icon: "🗂️",
-    title: "I can keep your money-making apps leaderboard",
-    description:
-      "I can turn the money-making apps from your X timeline scan into a living leaderboard, with each app's name, link, and earnings figure tagged claimed or verified. New apps you spot get added to the same list, so you never hav...",
-    prompt:
-      "Create a living leaderboard of top money-making apps from my X timeline scan, tracking names, links, and verified earnings.",
-  },
-  {
-    id: "idea-3",
-    icon: "📹",
-    title: "Turn your next app build into a Shorts series",
-    description:
-      "Share your next app build, and I can map it onto YouTube's 2026 Shorts Series, AI Shorts editing, and real-time dubbing: episode breakdowns, per-episode hooks, and shoot-ready scripts. You stop figuring out how to s...",
-    prompt:
-      "Turn my app build into a YouTube Shorts series. Break it down into episodes with hooks and shoot-ready scripts.",
-  },
-  {
-    id: "idea-4",
-    icon: "🚀",
-    title: "I can build your launch post and assets",
-    description:
-      "I can track the launch sources you pick and draft launch copy, screenshot mockups, and community responses.",
-    prompt:
-      "Draft my product launch copy, headline variations, and Product Hunt announcement strategy.",
   },
 ];
 

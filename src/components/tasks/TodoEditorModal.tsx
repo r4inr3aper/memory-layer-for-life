@@ -1,9 +1,7 @@
 /**
  * TodoEditorModal Component
  *
- * Bottom sheet for adding a to-do: what to do, what kind it is, when it is due (quick
- * choices or a date), and an optional reminder at a date and time. The item is saved as a
- * memory written by the user, so Cooper knows about it too.
+ * Bottom sheet for adding a to-do: what to do, when it is due, and an optional reminder.
  */
 
 import React, { useState } from 'react';
@@ -12,19 +10,12 @@ import { AppSwitch } from '@/components/ui/AppSwitch';
 import { AppText } from '@/components/ui/AppText';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { ListRow, ListSection } from '@/components/ui/List';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { getErrorMessage } from '@/lib/api/client';
 import { createMemory } from '@/lib/api/memories';
 import type { MemoryItem } from '@/lib/api/types';
 import { dueChoices, isoDate, localIsoTime } from '@/lib/life';
 import { MEMORY_CONTENT_MAX_LENGTH, validateMemoryContent } from '@/lib/memories';
 import { ChoiceChip, DateField, FieldTextInput, TimeField } from './DateTimeFields';
-
-const KINDS = [
-  { value: 'task', label: 'To-do' },
-  { value: 'plan', label: 'Plan' },
-  { value: 'goal', label: 'Goal' },
-] as const;
 
 export interface TodoEditorModalProps {
   visible: boolean;
@@ -35,7 +26,6 @@ export interface TodoEditorModalProps {
 export const TodoEditorModal: React.FC<TodoEditorModalProps> = ({ visible, onClose, onSaved }) => {
   const today = isoDate(new Date());
   const [content, setContent] = useState('');
-  const [kind, setKind] = useState<string>('task');
   const [dueOn, setDueOn] = useState<string | null>(null);
   const [isPickingDate, setIsPickingDate] = useState(false);
   const [remind, setRemind] = useState(false);
@@ -50,7 +40,6 @@ export const TodoEditorModal: React.FC<TodoEditorModalProps> = ({ visible, onClo
     setWasVisible(visible);
     if (visible) {
       setContent('');
-      setKind('task');
       setDueOn(null);
       setIsPickingDate(false);
       setRemind(false);
@@ -63,7 +52,7 @@ export const TodoEditorModal: React.FC<TodoEditorModalProps> = ({ visible, onClo
   const handleSave = async () => {
     const problem = validateMemoryContent(content);
     if (problem) {
-      setError(problem.replace('Write what Cooper should remember.', 'Write what to do.'));
+      setError(problem.replace('Write what Zoop should remember.', 'Write what to do.'));
       return;
     }
     const remindAt = remind ? localIsoTime(remindDate, remindTime) : null;
@@ -75,7 +64,7 @@ export const TodoEditorModal: React.FC<TodoEditorModalProps> = ({ visible, onClo
     setError(null);
     try {
       const saved = await createMemory({
-        memory_type: kind,
+        memory_type: 'task',
         content: content.trim(),
         due_on: dueOn,
         remind_at: remindAt,
@@ -119,12 +108,6 @@ export const TodoEditorModal: React.FC<TodoEditorModalProps> = ({ visible, onClo
           returnKeyType="done"
           accessibilityLabel="What to do"
         />
-      </ListSection>
-
-      <ListSection header="Kind">
-        <View style={styles.cell}>
-          <SegmentedControl segments={KINDS} value={kind} onChange={setKind} />
-        </View>
       </ListSection>
 
       <ListSection header="Due">

@@ -8,13 +8,15 @@
  */
 
 import { AppText } from '@/components/ui/AppText';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Elevation, Hairline, Motion, Radius, ScreenMargin, continuous } from '@/constants/theme';
 import { showToast } from '@/context/ToastContext';
+import { sendFeedback } from '@/lib/api/me';
 import { copyText } from '@/lib/clipboard';
 import { haptic } from '@/lib/haptics';
-import { Copy01Icon, Share01Icon } from '@hugeicons/core-free-icons';
+import { Copy01Icon, Flag01Icon, Share01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
+import Constants from 'expo-constants';
 import React from 'react';
 import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import Animated, { Keyframe } from 'react-native-reanimated';
@@ -27,6 +29,9 @@ const ENTER = new Keyframe({
   100: { opacity: 1, transform: [{ scale: 1 }], easing: Motion.easeOut },
 }).duration(200);
 
+const REPORT_PREFIX = 'Reported reply: ';
+const REPORTED_TEXT_CHARS = 3900;
+
 export interface MessageActionMenuProps {
   visible: boolean;
   /** The message's text as written (Markdown for replies); null while closed. */
@@ -37,6 +42,8 @@ export interface MessageActionMenuProps {
 }
 
 export function MessageActionMenu({ visible, text, isUser, onClose }: MessageActionMenuProps) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const closeThen = (action: () => void) => () => {
     onClose();
     setTimeout(action, AFTER_CLOSE_DELAY_MS);
@@ -60,6 +67,24 @@ export function MessageActionMenu({ visible, text, isUser, onClose }: MessageAct
     } catch (error) {
       console.warn('[chat] Could not share the message:', error);
       showToast('Could not share this message');
+    }
+  };
+
+  // Anyone can flag a reply that was wrong or offensive, without leaving the app.
+  const report = async () => {
+    if (!text) return;
+    try {
+      await sendFeedback({
+        message: `${REPORT_PREFIX}${text.slice(0, REPORTED_TEXT_CHARS)}`,
+        platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        app_version: Constants.expoConfig?.version,
+      });
+      haptic.success();
+      showToast('Reported. Thank you.');
+    } catch (error) {
+      console.warn('[chat] Could not report the message:', error);
+      haptic.error();
+      showToast("Couldn't send that report");
     }
   };
 
@@ -88,6 +113,16 @@ export function MessageActionMenu({ visible, text, isUser, onClose }: MessageAct
             <MenuItem label="Copy" icon={Copy01Icon} onPress={closeThen(() => void copy())} />
             <View style={styles.separator} />
             <MenuItem label="Share" icon={Share01Icon} onPress={closeThen(() => void share())} />
+            {isUser ? null : (
+              <>
+                <View style={styles.separator} />
+                <MenuItem
+                  label="Report this reply"
+                  icon={Flag01Icon}
+                  onPress={closeThen(() => void report())}
+                />
+              </>
+            )}
           </Animated.View>
         </View>
       </Pressable>
@@ -104,6 +139,8 @@ function MenuItem({
   icon: IconSvgElement;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   return (
     <Pressable
       onPress={onPress}
@@ -116,7 +153,7 @@ function MenuItem({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   scrim: {
     flex: 1,
     justifyContent: 'center',
@@ -142,7 +179,7 @@ const styles = StyleSheet.create({
   menu: {
     width: 250,
     borderRadius: Radius.md + 2,
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.elevatedBackground,
     overflow: 'hidden',
     ...Elevation.floating,
   },
@@ -154,7 +191,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 11,
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.elevatedBackground,
   },
   itemPressed: {
     backgroundColor: Colors.cellPressed,
@@ -163,6 +200,6 @@ const styles = StyleSheet.create({
     height: Hairline,
     backgroundColor: Colors.separator,
   },
-});
+}));
 
 export default MessageActionMenu;

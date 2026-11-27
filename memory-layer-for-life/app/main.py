@@ -14,6 +14,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.request_limits import BodySizeLimitMiddleware
 from app.core.request_logging import RequestLoggingMiddleware
+from app.services.follow_up_runs import FollowUpLoop
 from app.services.proactive import ProactiveLoop
 from app.services.processing.runner import PipelineLoop
 from app.services.retrieval.indexer import IndexLoop
@@ -89,6 +90,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
     if proactive_loop is not None:
         proactive_loop.start()
+    # Checks on what Zoop stays on (ADR-061).
+    follow_up_loop = (
+        FollowUpLoop(
+            container.follow_up_dispatcher,
+            interval_seconds=settings.FOLLOW_UP_POLL_SECONDS,
+            pacer=container.pacer,
+        )
+        if settings.FOLLOW_UPS_ENABLED
+        else None
+    )
+    if follow_up_loop is not None:
+        follow_up_loop.start()
     # Connected apps as memory sources (ADR-047).
     source_loop = (
         SourceSyncLoop(
@@ -121,6 +134,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     if source_loop is not None:
         await source_loop.stop()
+    if follow_up_loop is not None:
+        await follow_up_loop.stop()
     if proactive_loop is not None:
         await proactive_loop.stop()
     if pipeline_loop is not None:

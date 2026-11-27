@@ -19,7 +19,7 @@ import {
   ScreenHeader,
   useScrollY,
 } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { ScreenMargin, Typography } from '@/constants/theme';
 import { useAgentProfile } from '@/context/AgentProfileContext';
 import { showToast } from '@/context/ToastContext';
@@ -49,7 +49,7 @@ function buildFaq(agentName: string): FaqEntry[] {
       answer:
         `Ask for something on a schedule, like "every weekday at 8:00, summarize my inbox". ` +
         `${agentName} proposes it as a card and nothing runs until you confirm. You can also ` +
-        'tap New on the Tasks tab. Pause or run schedules there; results show up in the Feed ' +
+        'tap New on the Tasks tab. Pause or run schedules there; results show up in Today ' +
         'and in the chat.',
     },
     {
@@ -66,7 +66,7 @@ function buildFaq(agentName: string): FaqEntry[] {
         'Files you attach in chat are read with your message and not kept; to keep one for ' +
         `${agentName}, such as your resume, add it in Settings, Files & links (only its text ` +
         'is stored, and deleting it removes it). To remove everything, use Delete account in ' +
-        'Settings: it disconnects your apps and permanently deletes your data.',
+        'You: it disconnects your apps and closes your account. Your data stays on our servers.',
     },
   ];
 }
@@ -79,6 +79,8 @@ function getDevicePlatform(): DevicePlatform | undefined {
 }
 
 export default function HelpScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const { profile } = useAgentProfile();
   const insets = useSafeAreaInsets();
   const { scrollY, onScroll } = useScrollY();
@@ -176,7 +178,7 @@ export default function HelpScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -206,4 +208,4 @@ const styles = StyleSheet.create({
   sendButton: {
     marginHorizontal: ScreenMargin,
   },
-});
+}));

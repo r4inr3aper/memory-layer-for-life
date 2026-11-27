@@ -1,6 +1,6 @@
 /**
- * Links API: links the user saves for Cooper to share for them, such as their resume on
- * Google Drive or their portfolio. Cooper puts them in emails by address; nothing is
+ * Links API: links the user saves for Zoop to share for them, such as their resume on
+ * Google Drive or their portfolio. Zoop puts them in emails by address; nothing is
  * fetched from them.
  */
 

@@ -29,6 +29,7 @@ from app.core.clock import Clock, utc_now
 from app.db.session import transaction
 from app.domain.enums import ChatRole, MemoryEventAction, Sensitivity
 from app.domain.life_state import brief_due, in_quiet_hours, next_brief_at
+from app.domain.moves import Move, MoveLibrary, spark_of_the_day
 from app.models.app_user import AppUser
 from app.models.memory import Memory
 from app.repositories.chat_repository import ChatRepository
@@ -44,6 +45,7 @@ from app.services.pacing import ALWAYS_ON, BackgroundPacer
 logger = structlog.get_logger(__name__)
 
 DEFAULT_BATCH_SIZE: Final = 50
+SPARK_TITLE: Final = "Today I learned"
 PRIVATE_REMINDER: Final = "You set a reminder on a private memory. Open Memories to see it."
 
 
@@ -61,10 +63,12 @@ class ProactiveDispatcher:
         *,
         default_timezone: str,
         batch_size: int = DEFAULT_BATCH_SIZE,
+        library: MoveLibrary | None = None,
         clock: Clock = utc_now,
     ) -> None:
         self._session_factory = session_factory
         self._push = push
+        self._library = library
         self._default_timezone = default_timezone
         self._batch_size = batch_size
         self._clock = clock
@@ -167,7 +171,14 @@ class ProactiveDispatcher:
             if not await LifeRepository(session).claim_brief(user.id, local_now.date()):
                 return False
             brief = await compose_user_brief(session, user, now, self._default_timezone)
-            if brief.nothing_to_say:
+            # Every brief ends with a fact worth repeating. On a day with nothing else to
+            # say, the fact is the brief: from a checked library, never a model (ADR-060).
+            spark = (
+                spark_of_the_day(self._library, owner_id=user.id, day=local_now.date())
+                if self._library is not None
+                else None
+            )
+            if brief.nothing_to_say and spark is None:
                 return False
             chat = ChatRepository(session)
             thread = await chat.ensure_main_thread(user.id, title=MAIN_THREAD_TITLE, now=now)
@@ -179,7 +190,7 @@ class ProactiveDispatcher:
                 chat,
                 thread,
                 role=ChatRole.ASSISTANT,
-                content=brief.text,
+                content=_with_spark(brief.text if not brief.nothing_to_say else "", spark),
                 metadata=MessageMetadata(
                     brief=BriefNote(day=local_now.date(), follow_ups=follow_ups)
                 ),
@@ -188,13 +199,20 @@ class ProactiveDispatcher:
             if not _quiet(user, local_now):
                 notice = PushNotice(
                     user_id=user.id,
-                    title="Your day",
-                    body=brief.summary,
+                    title=SPARK_TITLE if brief.nothing_to_say else "Your day",
+                    body=spark.title if brief.nothing_to_say and spark else brief.summary,
                     data={"thread_id": str(thread.id), "message_id": str(message.id)},
                 )
         if notice is not None:
             await self._push.notify(notice)
         return True
+
+
+def _with_spark(text: str, spark: Move | None) -> str:
+    if spark is None:
+        return text
+    line = f"**{SPARK_TITLE}:** {spark.title} {spark.detail}"
+    return f"{text}\n\n{line}" if text else line
 
 
 def _quiet(user: AppUser, local_now: datetime) -> bool:

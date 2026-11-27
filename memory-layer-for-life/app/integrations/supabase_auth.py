@@ -166,4 +166,15 @@ def principal_from_claims(claims: Mapping[str, Any]) -> Principal:
         id=user_id,
         email=email.strip() or None if isinstance(email, str) else None,
         display_name=name.strip()[:200] or None if isinstance(name, str) else None,
+        email_verified_by_google=_signed_in_with_google(claims),
     )
+
+
+def _signed_in_with_google(claims: Mapping[str, Any]) -> bool:
+    metadata = claims.get("app_metadata")
+    if not isinstance(metadata, Mapping):
+        return False
+    providers = metadata.get("providers")
+    if isinstance(providers, list | tuple):
+        return "google" in providers
+    return bool(metadata.get("provider") == "google")

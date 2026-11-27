@@ -20,6 +20,7 @@ dependencies = [
     "tzdata>=2024.1",
     # Reads the text layer of uploaded PDFs without a model (ADR-049).
     "pypdf>=6.0.0,<7.0.0",
+    "pyyaml>=6.0,<7.0",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +31,7 @@ dev = [
     "ruff>=0.6.0,<1.0.0",
     "mypy>=1.11.0,<2.0.0",
     "jsonschema>=4.23.0,<5.0.0",
+    "types-pyyaml>=6.0.12,<7.0.0",
 ]
 
 [build-system]
@@ -109,3 +111,4 @@ files = ["app", "evaluation", "scripts"]
 init_forbid_extra = true
 init_typed = true
 warn_required_dynamic_aliases = true
+

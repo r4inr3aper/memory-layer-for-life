@@ -6,7 +6,7 @@ refresh the email and name when the token carries new ones.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import time
 from typing import Final
 
@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import Clock, utc_now
 from app.db.base import new_uuid
 from app.db.session import transaction
-from app.domain.errors import RecordNotFoundError
-from app.domain.principal import Principal
+from app.domain.errors import AccountClosedError, RecordNotFoundError
+from app.domain.persona import Persona
+from app.domain.principal import Principal, is_owner
 from app.models.app_user import AppUser
 from app.models.feedback import Feedback
 from app.repositories.user_repository import UserRepository
@@ -46,23 +47,37 @@ _TIME_FIELDS: Final = frozenset({"brief_time", "quiet_hours_start", "quiet_hours
 
 class UserService:
     def __init__(
-        self, session_factory: async_sessionmaker[AsyncSession], *, clock: Clock = utc_now
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        owners: Collection[str] = (),
+        clock: Clock = utc_now,
     ) -> None:
         self._session_factory = session_factory
+        self._owners = frozenset(owners)
         self._clock = clock
         self._current: set[Principal] = set()
+
+    def _is_owner(self, principal: Principal) -> bool:
+        return is_owner(principal, self._owners)
 
     async def ensure(self, principal: Principal) -> None:
         """Make sure the user's row exists and matches their token."""
         if principal in self._current:
             return
         async with transaction(self._session_factory) as session:
-            await UserRepository(session).upsert(
+            users = UserRepository(session)
+            await users.upsert(
                 principal.id,
                 email=principal.email,
                 display_name=principal.display_name,
                 now=self._clock(),
             )
+            closed = await users.is_closed(principal.id)
+            if self._is_owner(principal):
+                await users.remove_limit(principal.id)
+        if closed:
+            raise AccountClosedError
         if len(self._current) >= _MAX_REMEMBERED_USERS:
             self._current.clear()
         self._current.add(principal)
@@ -96,6 +111,16 @@ class UserService:
             if user is None:
                 raise RecordNotFoundError("User", str(principal.id))
             return await users.update_profile(user, values, now=self._clock())
+
+    async def set_persona(self, principal: Principal, persona: Persona) -> AppUser:
+        """Save how the assistant should sound. The persona has already been checked."""
+        async with transaction(self._session_factory) as session:
+            users = UserRepository(session)
+            user = await users.get_for_update(principal.id)
+            if user is None:
+                raise RecordNotFoundError("User", str(principal.id))
+            value = None if persona.is_default else persona.to_json()
+            return await users.update_profile(user, {"persona": value}, now=self._clock())
 
     async def submit_feedback(
         self,

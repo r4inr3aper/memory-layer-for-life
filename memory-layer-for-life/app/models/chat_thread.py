@@ -12,9 +12,9 @@ from app.domain.enums import ThreadKind
 class ChatThread(Base, UUIDMixin, UpdateTimestampMixin):
     """A conversation with the assistant.
 
-    Each user has one main thread, enforced by a partial unique index, and any number of
-    side threads. ``updated_at`` moves forward whenever a message is added, so threads
-    sort by recent activity.
+    Each user has one main thread, enforced by a partial unique index, any number of side
+    threads they start, and one routine thread per routine (ADR-071). ``updated_at`` moves
+    forward whenever a message is added, so threads sort by recent activity.
     """
 
     __tablename__ = "chat_threads"
@@ -40,6 +40,21 @@ class ChatThread(Base, UUIDMixin, UpdateTimestampMixin):
         Boolean, nullable=False, default=False, server_default="false"
     )
 
+    # The skill the thread is in, so follow-ups keep it. Tool results are not kept between
+    # turns, so nothing else can carry it. It lapses at ``active_skill_until`` (ADR-055).
+    active_skill: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    active_skill_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # The routine a routine chat belongs to (ADR-071). Cleared when the routine is deleted;
+    # the chat and its results stay.
+    scheduled_task_id: Mapped[uuid.UUID | None] = mapped_column(
+        # use_alter: scheduled tasks point back at their source thread, so each table needs
+        # the other; the constraint is added after both exist.
+        ForeignKey("scheduled_tasks.id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
+
     __table_args__ = (
         CheckConstraint(enum_check("kind", ThreadKind), name="valid_kind"),
         CheckConstraint("length(title) > 0", name="non_empty_title"),
@@ -50,4 +65,10 @@ class ChatThread(Base, UUIDMixin, UpdateTimestampMixin):
             postgresql_where=text("kind = 'main'"),
         ),
         Index("ix_chat_threads_user_id_updated_at", "user_id", "updated_at"),
+        Index(
+            "uq_chat_threads_one_per_routine",
+            "scheduled_task_id",
+            unique=True,
+            postgresql_where=text("scheduled_task_id IS NOT NULL"),
+        ),
     )

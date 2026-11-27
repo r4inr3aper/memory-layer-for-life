@@ -30,17 +30,33 @@ export interface ApiErrorBody {
 
 // --- User ------------------------------------------------------------------------------
 
+export type PersonaVibe = 'balanced' | 'dry' | 'warm' | 'coach' | 'calm' | 'hype' | 'curious';
+export type PersonaLength = 'short' | 'balanced' | 'full';
+export type PersonaHumour = 'none' | 'light' | 'plenty';
+
+/** How the assistant sounds (ADR-081). Tone only; the server checks the note. */
+export interface Persona {
+  vibe: PersonaVibe;
+  length: PersonaLength;
+  humour: PersonaHumour;
+  note: string;
+}
+
 export interface Me {
   id: string;
   email: string | null;
   display_name: string | null;
-  /** `null` means the default name, Cooper. */
+  /** Shows the owner console. The server still checks every call. */
+  is_owner?: boolean;
+  /** `null` means the default name, Zoop. */
   assistant_name: string | null;
   assistant_subtitle: string | null;
   /** An icon key chosen in the agent editor. */
   assistant_icon: string | null;
   /** `#RRGGBB`. */
   assistant_color: string | null;
+  /** How it sounds. Missing from a server older than ADR-081. */
+  persona?: Persona;
   notifications_enabled: boolean;
   /** Whether the user's chat messages become memories. */
   memory_capture_enabled: boolean;
@@ -113,6 +129,8 @@ export interface MemoryItem {
   id: string;
   memory_type: string;
   content: string;
+  /** The whole text as a person reads it, with no label such as "Joke:" in front. */
+  display_text?: string;
   normalized_content: string | null;
   status: MemoryStatus;
   confidence: number | null;
@@ -124,11 +142,11 @@ export interface MemoryItem {
   created_at: string;
   updated_at: string;
   /**
-   * Who wrote the text: the memory pipeline, the user (by hand or by correcting), Cooper
+   * Who wrote the text: the memory pipeline, the user (by hand or by correcting), Zoop
    * (a reminder), or a connected app (a calendar event).
    */
   created_by: "pipeline" | "user" | "assistant" | "app";
-  /** Health, feelings, or other private matters: shown here, never given to Cooper. */
+  /** Health, feelings, or other private matters: shown here, never given to Zoop. */
   sensitive: boolean;
   /** Whether what it describes is open, planned, or done. */
   state: "not_applicable" | "open" | "planned" | "done" | null;
@@ -197,6 +215,190 @@ export interface TodayCards {
   to_confirm: MemoryItem[];
   /** Memories made in the last week that wait for review. */
   review_count: number;
+  /** Something the user lived through a while back, for the evening. */
+  past_you?: MemoryItem | null;
+  /** A decision old enough to know how it turned out. */
+  decision_check?: MemoryItem | null;
+  /** What the user has been thinking about lately, newest first. */
+  on_your_mind?: MemoryItem[];
+}
+
+export type MoveKind =
+  | "spark"
+  | "wander"
+  | "taste"
+  | "pause"
+  | "person"
+  | "idea"
+  | "useful";
+
+export type MoveMood = "bored" | "five_minutes" | "unwind" | "curious";
+
+export type MoveDecision = "played" | "skipped";
+
+/** One card. Play opens a chat (`skill`, `prompt`), or the quiet screen (`seconds`). */
+export interface Move {
+  id: string;
+  kind: MoveKind;
+  title: string;
+  detail: string;
+  /** Why today, on a card from the user's own life. */
+  why: string | null;
+  play_label: string;
+  skill: string | null;
+  prompt: string | null;
+  seconds: number | null;
+}
+
+export interface MoodPicks {
+  mood: MoveMood;
+  label: string;
+  moves: Move[];
+}
+
+/** Five cards a day. An empty `cards` means today's hand is finished. */
+export interface Hand {
+  day: string;
+  cards: Move[];
+  dealt: number;
+  played: number;
+  /** Today's fact, whatever happened to the hand. */
+  spark: Move;
+  more_sparks: Move[];
+  /** All of today's cards, in order. None ever leave. */
+  deck?: Move[];
+  /** Cards started today. */
+  started?: Move[];
+  moods: MoodPicks[];
+  has_played_before: boolean;
+}
+
+/** A card of a channel's day, linked to the page it rests on (ADR-070). */
+export interface ChannelCard {
+  id: string;
+  title: string;
+  body: string;
+  url: string;
+  source_title: string | null;
+  site: string;
+}
+
+/** A feed the user described, filled from the web once a day. */
+export interface Channel {
+  id: string;
+  title: string;
+  prompt: string;
+  /** The day the cards were made for, YYYY-MM-DD. */
+  day: string | null;
+  /** Today's cards are not made yet. */
+  stale: boolean;
+  cards: ChannelCard[];
+}
+
+/** One of the user's thoughts in "Your mind": a memory, by id (ADR-063). */
+export interface MindThoughts {
+  thoughts: MindThought[];
+  revisit: MindThought[];
+  feelings: MindThought[];
+  /** Marked sensitive: counted, never listed. */
+  private_feelings: number;
+}
+
+/** One thought, with what is already known about it. */
+export interface MindThoughtDetail {
+  thought: MindThought;
+  text: string;
+  themes: { name: string; line: string }[];
+  links: { thought: MindThought; why: string }[];
+  shifts: { thought: MindThought; line: string; moved_from: boolean }[];
+  related: MindThought[];
+}
+
+export interface MindThought {
+  id: string;
+  /** Its memory type: idea, reflection, decision, goal, plan, open_loop, ... */
+  kind: string;
+  title: string;
+  created_at: string;
+  done: boolean;
+}
+
+export interface MindTheme {
+  name: string;
+  /** What connects the thoughts, in one line. */
+  line: string;
+  thoughts: MindThought[];
+}
+
+export interface MindLink {
+  first: MindThought;
+  second: MindThought;
+  why: string;
+}
+
+export interface MindShift {
+  before: MindThought;
+  after: MindThought;
+  /** How the view moved. */
+  line: string;
+}
+
+export interface MindPointer {
+  thought: MindThought;
+  text: string;
+}
+
+/**
+ * The user's thoughts read together. Every item was checked in code against the thoughts it
+ * cites; the counts are the data's own. `stale`: the thoughts changed since it was drawn.
+ */
+export interface MindMap {
+  thought_count: number;
+  kinds: { kind: string; count: number }[];
+  enough: boolean;
+  stale: boolean;
+  updated_at: string | null;
+  portrait: string | null;
+  themes: MindTheme[];
+  links: MindLink[];
+  shifts: MindShift[];
+  /** The user's own words, exactly. */
+  quote: MindPointer | null;
+  next_step: MindPointer | null;
+  questions: MindPointer[];
+}
+
+/** The Sunday poster: the last seven days, in a few true numbers. */
+export interface WeekPoster {
+  start: string;
+  end: string;
+  title: string;
+  done: number;
+  moves_played: number;
+  person: string | null;
+  theme: string | null;
+}
+
+/** Something Zoop is staying on until it is finished. */
+export interface FollowUp {
+  id: string;
+  thread_id: string | null;
+  title: string;
+  waiting_for: string;
+  next_step: string;
+  latest: string | null;
+  status: "open" | "done" | "dropped";
+  /** When Zoop next looks; `null` once closed. */
+  check_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+}
+
+/** Under a reply: Zoop is now staying on this. */
+export interface FollowUpNote {
+  follow_up_id: string;
+  title: string;
+  check_at: string;
 }
 
 export interface BriefPreview {
@@ -226,6 +428,8 @@ export interface Insight {
   /** What opening it shows: a person, a memory, the to-do list, or the memories. */
   target: "person" | "memory" | "todo" | "memories";
   target_id: string | null;
+  /** Who or what it is about, when that is one name. */
+  person_name?: string | null;
 }
 
 export interface ImportParticipant {
@@ -420,11 +624,22 @@ export interface HeldBack {
   messages: HeldBackMessage[];
 }
 
+/** A conversation that could not be saved as memories, ready to try again. */
+export interface FailedMemorySave {
+  run_id: string;
+  error_code: string | null;
+  failed_at: string | null;
+  messages: { content: string }[];
+}
+
 export interface ReviewInbox {
   proposed_count: number;
   suggestions: MemorySuggestion[];
   held_back: HeldBack[];
   held_back_count: number;
+  /** Older servers leave these out. */
+  failed?: FailedMemorySave[];
+  failed_count?: number;
 }
 
 export interface MemorySearchHit {
@@ -493,6 +708,7 @@ export interface RegisterPushTokenBody {
   /** An Expo push token, e.g. `ExponentPushToken[...]`. */
   token: string;
   platform: DevicePlatform;
+  local_reminders?: boolean;
 }
 
 export interface FeedbackBody {
@@ -509,7 +725,18 @@ export interface FeedbackResult {
 
 // --- Threads and messages --------------------------------------------------------------
 
-export type ThreadKind = "main" | "side";
+/**
+ * `main`: the Zoop chat, where Zoop's own messages arrive (the brief, reminders). `side`: a
+ * chat the user started. `routine`: one routine's results (ADR-071).
+ */
+export type ThreadKind = "main" | "side" | "routine";
+
+/** A chat's newest message, cut short, in the chat list. */
+export interface ThreadPreview {
+  role: ChatRole;
+  text: string;
+  created_at: string;
+}
 
 export interface Thread {
   id: string;
@@ -518,6 +745,38 @@ export interface Thread {
   created_at: string;
   /** Moves forward with every new message. */
   updated_at: string;
+  /** The skill the thread is in, kept for follow-ups. Lapses when the thread goes idle. */
+  active_skill: string | null;
+  /** For a routine chat, the routine it belongs to; null once the routine is deleted. */
+  scheduled_task_id?: string | null;
+  /** In the chat list only. */
+  last_message?: ThreadPreview | null;
+  /** In the chat list only. */
+  message_count?: number | null;
+}
+
+/**
+ * A skill from `GET /skills`, the same for every user. The app draws its menu from this
+ * alone, so a skill added on the server appears without an app release.
+ */
+export interface Skill {
+  slug: string;
+  title: string;
+  tagline: string;
+  /** A glyph key; `skillIcon()` has a fallback for one this build does not know. */
+  icon: string;
+  /** What the message field says while the skill is on. */
+  placeholder: string;
+  /** Prompts to try, tapped into the message field. */
+  examples: string[];
+  /** Names of the apps that make it better. None is required. */
+  apps: string[];
+}
+
+/** The skill a message was part of. */
+export interface SkillNote {
+  slug: string;
+  title: string;
 }
 
 export type ChatRole = "user" | "assistant";
@@ -657,15 +916,66 @@ export interface JobApplicationDraft {
   sent_at?: string | null;
 }
 
+/** A product shown as a card, checked against the page it came from by the backend. */
+export interface OfferNote {
+  product: string;
+  /** As the source writes it. `null` when it could not be confirmed. */
+  price?: string | null;
+  /** The shop's domain, such as amazon.in. Empty for a screenshot. */
+  seller: string;
+  url?: string | null;
+  /** Read from the page by the backend, never from the model. */
+  availability: 'in_stock' | 'out_of_stock' | 'unknown';
+  source: 'page' | 'search' | 'browser' | 'screenshot';
+  checked_at: string;
+  /** Zoop's recommendation. */
+  pick?: boolean;
+}
+
+export type AppActionStatus =
+  | "pending"
+  | "running"
+  | "done"
+  | "failed"
+  | "declined"
+  | "expired";
+
+/**
+ * A change in one of the user's apps, held until they tap Approve. The server built
+ * `fields` from the action's real arguments and runs exactly those: show every field in
+ * full, never the model's description of it.
+ */
+export interface AppAction {
+  id: string;
+  app: string;
+  app_name: string;
+  tool_slug: string;
+  /** What the action does, such as "Send email". */
+  title: string;
+  fields: { label: string; value: string }[];
+  /** The user's files sent with the action. */
+  attachments: DraftAttachment[];
+  arguments: Record<string, unknown>;
+  status: AppActionStatus;
+  error_message?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
 export interface MessageMetadata {
   browser_preview?: BrowserPreview | null;
   connect_link?: ConnectLink | null;
   job_application_draft?: JobApplicationDraft | null;
+  app_actions?: AppAction[] | null;
+  follow_up?: FollowUpNote | null;
+  workout?: WorkoutNote | null;
   schedule_proposal?: ScheduleProposal | null;
   scheduled_run?: ScheduledRunNote | null;
   attachments?: AttachmentNote[] | null;
   reminder?: ReminderNote | null;
   brief?: BriefNote | null;
+  skill?: SkillNote | null;
+  offers?: OfferNote[] | null;
 }
 
 /** A memory a message is evidence for. */
@@ -712,11 +1022,13 @@ export interface AttachmentInput {
 }
 
 export interface SendMessageBody {
-  /** May be empty when files are attached. */
+  /** May be empty when files are attached or a skill is named. */
   content: string;
   /** IANA timezone of the user, used for the time and for schedules. */
   timezone: string;
   attachments?: AttachmentInput[];
+  /** A skill's slug, for this message and its follow-ups. */
+  skill?: string;
 }
 
 // --- Reply stream (`POST /threads/{id}/messages`, NDJSON) -------------------------------
@@ -796,6 +1108,8 @@ export interface Schedule {
   delivery_target: string | null;
   status: ScheduleStatus;
   next_run_at: string | null;
+  /** The next few runs, so the phone can alert without being opened. */
+  upcoming_runs?: string[];
   /** The next run as YYYY-MM-DDTHH:MM in the schedule's timezone. */
   next_run_local: string | null;
   last_run_at: string | null;
@@ -844,7 +1158,7 @@ export interface CreateScheduleBody extends ScheduleRuleBody {
   delivery_target?: string | null;
 }
 
-/** A finished scheduled run, as the Feed shows it. */
+/** A finished scheduled run. */
 export interface ActivityItem {
   run_id: string;
   scheduled_task_id: string;
@@ -913,7 +1227,7 @@ export interface ConnectToolResult {
   connect_url: string | null;
 }
 
-// --- Documents (files Cooper reads) ---------------------------------------------------
+// --- Documents (files Zoop reads) ---------------------------------------------------
 
 /** PDFs, Word documents, and text files. */
 export type DocumentMediaType =
@@ -922,20 +1236,20 @@ export type DocumentMediaType =
   | "text/plain"
   | "text/markdown";
 
-/** A file the user uploaded for Cooper to read when relevant. Only its text is kept. */
+/** A file the user uploaded for Zoop to read when relevant. Only its text is kept. */
 export interface UserDocument {
   id: string;
   title: string;
   file_name: string;
   media_type: string;
   size_bytes: number;
-  /** Cooper reads it for applications and questions about the user's work. */
+  /** Zoop reads it for applications and questions about the user's work. */
   is_resume: boolean;
   /** How the text was read. */
   extraction: "text_layer" | "docx" | "plain_text" | "vision";
   text_chars: number;
   page_count: number | null;
-  /** Whether the file itself is kept, so Cooper can attach it and the app can open it.
+  /** Whether the file itself is kept, so Zoop can attach it and the app can open it.
    * False for files uploaded before files were kept: uploading the same file keeps it. */
   has_file: boolean;
   created_at: string;
@@ -956,7 +1270,7 @@ export interface UploadedDocument extends UserDocument {
 }
 
 export interface DocumentDetail extends UserDocument {
-  /** The text Cooper reads, as kept. */
+  /** The text Zoop reads, as kept. */
   text: string;
 }
 
@@ -971,7 +1285,7 @@ export interface UploadDocumentBody {
 
 export type LinkKind = "resume" | "portfolio" | "linkedin" | "github" | "website" | "other";
 
-/** A link Cooper shares for the user, such as their resume on Google Drive. */
+/** A link Zoop shares for the user, such as their resume on Google Drive. */
 export interface SavedLink {
   id: string;
   url: string;
@@ -992,4 +1306,269 @@ export interface SaveLinkBody {
   title?: string | null;
   /** Guessed from the title and the site when not given. */
   kind?: LinkKind | null;
+}
+
+// --- Gym (ADR-077) ----------------------------------------------------------------------
+
+export type GymMeasure = 'weight' | 'body' | 'time' | 'cardio';
+export type WorkoutFeel = 'strong' | 'okay' | 'rough';
+
+/** A day's training as logged in chat, shown under the reply. */
+export interface WorkoutNote {
+  on: string;
+  title: string;
+  exercises: { name: string; summary: string }[];
+  records?: string[];
+  next?: string | null;
+}
+
+export interface WorkoutSetBody {
+  reps?: number | null;
+  weight_kg?: number | null;
+  rpe?: number | null;
+  duration_seconds?: number | null;
+  distance_m?: number | null;
+}
+
+export interface WorkoutTarget {
+  text: string;
+  why: string;
+  sets: number;
+  weight_kg: number | null;
+  reps: number | null;
+  duration_seconds: number | null;
+  distance_m: number | null;
+}
+
+export interface GymPoint {
+  day: string;
+  value: number;
+  label: string;
+  /** Its place in that session, counting from 0. */
+  order?: number;
+}
+
+export interface GymLift {
+  key: string;
+  name: string;
+  measure: GymMeasure;
+  points: GymPoint[];
+  best_label: string;
+  best_day: string;
+  estimated_max_kg: number | null;
+  change_label: string | null;
+  improving: boolean | null;
+  last_day: string;
+  last_summary: string;
+  next: WorkoutTarget | null;
+  sessions: number;
+  area: string;
+}
+
+export interface GymNote {
+  kind: string;
+  title: string;
+  detail: string;
+  prompt: string;
+  exercise_key: string | null;
+}
+
+export interface GymWeek {
+  days: { day: string; trained: boolean; is_today: boolean }[];
+  sessions: number;
+  sets: number;
+  volume_kg: number;
+  volume_change_percent: number | null;
+  weeks_running: number;
+}
+
+export interface GymSessionSummary {
+  on: string;
+  title: string;
+  summary: string;
+  exercises: number;
+  sets: number;
+  feel: WorkoutFeel | null;
+  areas: string[];
+}
+
+export interface GymBodyTrend {
+  latest_kg: number;
+  latest_on: string;
+  change_label: string | null;
+  points: { day: string; weight_kg: number }[];
+}
+
+export interface GymOverview {
+  today: string;
+  week: GymWeek;
+  notes: GymNote[];
+  lifts: GymLift[];
+  recent: GymSessionSummary[];
+  total_sessions: number;
+  body: GymBodyTrend | null;
+  height_cm: number | null;
+  weeks: { start: string; sessions: number; sets: number; volume_kg: number }[];
+  areas: { area: string; sets: number }[];
+}
+
+export interface GymKnownLift {
+  key: string;
+  name: string;
+  measure: GymMeasure;
+  area: string;
+  last_day: string;
+  last_summary: string;
+  next: WorkoutTarget | null;
+}
+
+export interface GymDay {
+  on: string;
+  title: string | null;
+  areas: string[];
+  volume_kg: number;
+  set_count: number;
+  exercises: {
+    key: string;
+    name: string;
+    measure: GymMeasure;
+    area: string;
+    sets: WorkoutSetBody[];
+    summary: string;
+  }[];
+  feel: WorkoutFeel | null;
+  note: string | null;
+  body_weight_kg: number | null;
+  records: { key: string; name: string; label: string }[];
+  known: GymKnownLift[];
+  starts: { on: string; title: string; summary: string; keys: string[]; names: string[] }[];
+  catalog: { key: string; name: string; measure: GymMeasure; group: string; area: string }[];
+}
+
+export interface GymDayBody {
+  exercises: { name: string; sets: WorkoutSetBody[] }[];
+  feel: WorkoutFeel | null;
+  note: string | null;
+}
+
+export interface GymExerciseDetail {
+  lift: GymLift;
+  history: { on: string; summary: string; best_label: string | null; feel: WorkoutFeel | null }[];
+}
+
+// --- Your story (ADR-078) ---------------------------------------------------------------
+
+export interface StoryMoment {
+  id: string;
+  title: string;
+  category: string;
+  day: string;
+  people: string[];
+}
+
+export interface Story {
+  headline: string;
+  summary: string | null;
+  count: number;
+  days_with_moments: number;
+  people: string[];
+  on_this_day: StoryMoment | null;
+  days: { day: string; moments: StoryMoment[] }[];
+}
+
+// --- The owner console (ADR-078) --------------------------------------------------------
+
+export interface OwnerOverview {
+  people: number;
+  active_today: number;
+  active_week: number;
+  messages_today: number;
+  messages_month: number;
+  cost_today_usd: number;
+  cost_month_usd: number;
+  failed_calls_today: number;
+  push_devices: number;
+  days: { day: string; active: number; messages: number }[];
+  features: { key: string; label: string; people: number; events: number; adoption: number }[];
+  insights: Record<string, string>[];
+}
+
+export interface OwnerPerson {
+  id: string;
+  email: string | null;
+  name: string | null;
+  joined_at: string;
+  last_seen: string | null;
+  closed: boolean;
+  messages_today: number;
+  messages_month: number;
+  cost_month_usd: number;
+  memories: number;
+  workouts: number;
+  daily_limit: number | null;
+}
+
+export interface AccessEntry {
+  email: string;
+  locked: boolean;
+  is_owner: boolean;
+  added_at: string | null;
+  joined: boolean;
+}
+
+export interface AccessView {
+  entries: AccessEntry[];
+  invite_only: boolean;
+}
+
+// --- The usual week (ADR-079) -----------------------------------------------------------
+
+export type WeekdayName =
+  | 'monday'
+  | 'tuesday'
+  | 'wednesday'
+  | 'thursday'
+  | 'friday'
+  | 'saturday'
+  | 'sunday';
+
+export interface UsualBlock {
+  label: string;
+  /** HH:MM, local. */
+  start: string;
+  end: string;
+  days: WeekdayName[];
+}
+
+export interface DayPlan {
+  on: string;
+  /** No blocks means free all day. */
+  blocks: { label: string; start: string; end: string }[];
+}
+
+export interface UsualWeek {
+  blocks: UsualBlock[];
+  /** Dates from today on that differ from the usual week. */
+  days?: DayPlan[];
+}
+
+export interface ChatImportProgress {
+  done: number;
+  failed: number;
+  waiting: number;
+  memories: number;
+}
+
+export interface ChatImportView {
+  id: string;
+  file_name: string;
+  status: 'previewed' | 'queued';
+  participants: { name: string; messages: number; conversations: number }[];
+  message_count: number;
+  all_conversations: number;
+  first_message_at: string | null;
+  last_message_at: string | null;
+  owner_name: string | null;
+  unit_count: number | null;
+  progress?: ChatImportProgress | null;
 }

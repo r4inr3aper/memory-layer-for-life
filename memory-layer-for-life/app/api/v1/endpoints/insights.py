@@ -42,6 +42,7 @@ async def list_insights(principal: PrincipalDep, insights: InsightServiceDep) ->
                 memory_ids=list(insight.memory_ids),
                 target=insight.target,
                 target_id=insight.target_id,
+                person_name=insight.person_name,
             )
             for insight in found
         ]

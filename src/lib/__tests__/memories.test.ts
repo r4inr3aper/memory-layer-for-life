@@ -104,7 +104,7 @@ describe('historyText', () => {
   it('describes what the user did', () => {
     expect(historyText(event('created'))).toBe('You wrote it');
     expect(historyText(event('created', { processing_run_id: 'r' }))).toBe(
-      'You saved it from a message Cooper held back'
+      'You saved it from a message Zoop held back'
     );
     expect(historyText(event('accepted'))).toBe('You accepted it');
     expect(historyText(event('retracted'))).toBe('You marked it as wrong');
@@ -167,7 +167,7 @@ describe('review wording', () => {
   });
 
   it('checks a memory before it is saved', () => {
-    expect(validateMemoryContent('   ')).toBe('Write what Cooper should remember.');
+    expect(validateMemoryContent('   ')).toBe('Write what Zoop should remember.');
     expect(validateMemoryContent('x'.repeat(2001))).toContain('2000');
     expect(validateMemoryContent('Priya lives in Pune')).toBeNull();
   });

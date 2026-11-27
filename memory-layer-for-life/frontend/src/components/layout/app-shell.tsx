@@ -6,6 +6,7 @@ import {
   Radio,
   ScrollText,
   Trophy,
+  Users,
   Workflow,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -20,6 +21,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { to: "/", label: "Overview", icon: BarChart3, end: true },
+  { to: "/analytics", label: "Product analytics", icon: Users, end: false },
   { to: "/playground", label: "Playground", icon: FlaskConical, end: false },
   { to: "/evaluations", label: "Evaluations", icon: ListChecks, end: false },
   { to: "/calls", label: "Model calls", icon: ScrollText, end: false },

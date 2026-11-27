@@ -6,6 +6,11 @@ answers without tools, the turn is done. A turn makes at most ``max_steps`` mode
 
 A tool that fails reports the failure to the model as a result, so the model can recover
 or explain. Only a failure of the model call itself ends the turn with an error.
+
+In a skill that verifies facts, nothing is streamed: a reply is held until its prices, links,
+and stock claims have been traced to what the turn read (``app.domain.grounding``). A reply
+that fails goes back to the model, and what still fails after that is removed, so the user
+never sees it, not even for a moment.
 """
 
 from collections.abc import Mapping, Sequence
@@ -16,6 +21,7 @@ import structlog
 
 from app.domain.enums import LlmOperation
 from app.domain.errors import DomainError
+from app.domain.grounding import correction_message, find_problems, remove_problems
 from app.integrations.assistant.base import (
     AssistantModel,
     AssistantText,
@@ -38,6 +44,17 @@ STEP_BUDGET_NOTE: Final = (
 )
 _UNEXPECTED_TOOL_FAILURE: Final = "The tool failed unexpectedly. Try another approach."
 _PARAGRAPH: Final = "\n\n"
+# How many times a reply can go back for correction before the rest is removed.
+_MAX_CORRECTIONS: Final = 2
+_VERIFYING_LABEL: Final = "Double-checking the details"
+
+
+# Their output is the model's own words or instructions, not something it read.
+_NOT_EVIDENCE: Final = frozenset({"use_skill", "report_offer", "read_url", "web_search"})
+
+
+def _verifies(turn: TurnContext) -> bool:
+    return turn.skill is not None and turn.skill.verifies_facts
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,14 +106,21 @@ class AssistantAgent:
         turn: TurnContext,
         operation: LlmOperation,
         call_context: LlmCallContext,
+        skill_instructions: str = "",
     ) -> AgentResult:
         transcript = merge_history(history)
+        # The user's words and the conversation so far are sources too.
+        for message in history:
+            turn.evidence.add("conversation", message.text)
+        corrections = 0
         by_name = {tool.definition.name: tool for tool in tools}
         definitions = [tool.definition for tool in tools]
         visible: list[str] = []
         streamed_any = False
 
         async def stream_text(text: str) -> None:
+            if _verifies(turn):
+                return
             # Text of a later step starts a new paragraph after what was already shown.
             nonlocal streamed_any
             if not streamed_any and visible:
@@ -115,23 +139,48 @@ class AssistantAgent:
                     operation=operation,
                     call_context=call_context,
                     prompt_version=ASSISTANT_PROMPT_VERSION,
+                    skill_instructions=skill_instructions,
                 ),
                 on_text=stream_text,
             )
             transcript.append(step)
+            if _verifies(turn):
+                # Only the final answer counts; what it said on the way was never shown.
+                visible.clear()
             if step.text.strip():
                 visible.append(step.text.strip())
             if not step.tool_uses:
-                return AgentResult(text=_PARAGRAPH.join(visible), steps=step_number, completed=True)
+                reply = _PARAGRAPH.join(visible)
+                if not _verifies(turn):
+                    return AgentResult(text=reply, steps=step_number, completed=True)
+                problems = find_problems(reply, turn.evidence, has_attachments=turn.has_attachments)
+                if problems and corrections < _MAX_CORRECTIONS and step_number < self._max_steps:
+                    corrections += 1
+                    logger.info("reply_sent_back", problems=len(problems))
+                    await turn.emit(ToolStarted(tool="verify", label=_VERIFYING_LABEL))
+                    transcript.append(UserText(correction_message(problems)))
+                    continue
+                checked = remove_problems(reply, problems)
+                await turn.emit(TextDelta(checked))
+                return AgentResult(text=checked, steps=step_number, completed=True)
 
             results = []
             for tool_use in step.tool_uses:
                 tool = by_name.get(tool_use.name)
                 if tool is None:
                     output = ToolOutput(f"There is no tool named {tool_use.name}.", is_error=True)
+                elif turn.skill is not None and not turn.skill.allows(tool_use.name):
+                    # Checked here rather than by narrowing ``tools``: the definitions are
+                    # cached with the instructions, and a skill can open mid-turn.
+                    output = ToolOutput(
+                        f"This skill does not use {tool_use.name}.",
+                        is_error=True,
+                    )
                 else:
                     await turn.emit(ToolStarted(tool=tool.definition.name, label=tool.label))
                     output = await self._run_tool(tool, tool_use.input, turn)
+                    if not output.is_error and tool_use.name not in _NOT_EVIDENCE:
+                        turn.evidence.add("tool", output.content)
                 results.append(
                     ToolResult(
                         tool_use_id=tool_use.id, content=output.content, is_error=output.is_error
@@ -139,6 +188,12 @@ class AssistantAgent:
                 )
             transcript.append(ToolResults(tuple(results)))
 
+        if _verifies(turn):
+            reply = _PARAGRAPH.join(visible)
+            problems = find_problems(reply, turn.evidence, has_attachments=turn.has_attachments)
+            visible[:] = [remove_problems(reply, problems)] if reply else []
+            if visible:
+                await turn.emit(TextDelta(visible[0]))
         visible.append(STEP_BUDGET_NOTE)
         await stream_note(turn, visible)
         return AgentResult(text=_PARAGRAPH.join(visible), steps=self._max_steps, completed=False)

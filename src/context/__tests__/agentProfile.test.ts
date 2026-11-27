@@ -1,6 +1,7 @@
-import { Colors } from '@/constants/colors';
+
 import { DEFAULT_AGENT_PROFILE, profileFromMe } from '@/context/AgentProfileContext';
 import type { Me } from '@/lib/api/types';
+import { Hues } from '@/constants/colors';
 
 jest.mock('@/lib/supabase', () => ({
   getAccessToken: jest.fn(async () => null),
@@ -38,7 +39,7 @@ function me(overrides: Partial<Me> = {}): Me {
 describe('profileFromMe', () => {
   it('uses the defaults for unset fields', () => {
     expect(profileFromMe(me())).toEqual(DEFAULT_AGENT_PROFILE);
-    expect(DEFAULT_AGENT_PROFILE).toMatchObject({ name: 'Cooper', icon: 'cooper' });
+    expect(DEFAULT_AGENT_PROFILE).toMatchObject({ name: 'Zoop', icon: 'zoop' });
   });
 
   it('uses saved values that are valid', () => {
@@ -56,7 +57,7 @@ describe('profileFromMe', () => {
 
   it('ignores icon keys and colors the app does not know', () => {
     const profile = profileFromMe(me({ assistant_icon: 'unicorn', assistant_color: 'blue' }));
-    expect(profile.icon).toBe('cooper');
-    expect(profile.color).toBe(Colors.primary);
+    expect(profile.icon).toBe('zoop');
+    expect(profile.color).toBe(Hues.blue);
   });
 });

@@ -9,6 +9,9 @@ from app.schemas.common import ResponseSchema, StrictSchema
 
 
 class InsightResponse(ResponseSchema):
+    person_name: str | None = Field(
+        default=None, description="Who or what it is about, when that is one name."
+    )
     key: str = Field(description="Names the insight and its period; send it back as feedback.")
     kind: InsightKind
     title: str

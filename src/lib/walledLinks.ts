@@ -1,8 +1,8 @@
 /**
- * Links Cooper cannot open
+ * Links Zoop cannot open
  *
  * Posts on LinkedIn, Instagram, Facebook, X, and the like are shown only to signed-in
- * people, so a link to one tells Cooper nothing (the backend's `read_url` says so). Catching
+ * people, so a link to one tells Zoop nothing (the backend's `read_url` says so). Catching
  * such a link while the user is still typing lets the chat offer the two things that do
  * work, pasting the post's text or attaching a screenshot of it, before a round trip is
  * spent finding out.

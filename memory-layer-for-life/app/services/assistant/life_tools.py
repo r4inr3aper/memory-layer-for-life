@@ -97,6 +97,50 @@ class CreateReminderTool:
         )
 
 
+class AddToDoInput(ToolInput):
+    text: str = Field(min_length=1, max_length=300)
+    date: str | None = None
+
+
+class AddToDoTool:
+    label = "Adding to your list"
+    definition = ToolDefinition(
+        name="add_to_do",
+        description=(
+            "Put something the user has to do themselves on their To do list, with or without "
+            "a date: 'I need to call the dentist', 'add buy milk'. Never use propose_schedule "
+            "for these. It needs no confirmation."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "The task, short and in the user's words: 'Call the dentist'.",
+                },
+                "date": {"type": "string", "description": "YYYY-MM-DD, only if they gave a day."},
+            },
+            "required": ["text"],
+        },
+    )
+
+    def __init__(self, life: LifeStateService) -> None:
+        self._life = life
+
+    async def run(self, arguments: Mapping[str, object], turn: TurnContext) -> ToolOutput:
+        try:
+            parsed = AddToDoInput.model_validate(arguments)
+            due_on = date.fromisoformat(parsed.date) if parsed.date else None
+            saved = await self._life.create_task(turn.principal, content=parsed.text, due_on=due_on)
+        except ValidationError as error:
+            return invalid_input(error)
+        except ValueError:
+            return ToolOutput("The date must be YYYY-MM-DD.", is_error=True)
+        except DomainError as error:
+            return ToolOutput(error.message, is_error=True)
+        return ToolOutput(f"Added '{saved.content}' to their To do list. Say so in a few words.")
+
+
 class ListOpenItemsTool:
     label = "Checking your list"
     definition = ToolDefinition(

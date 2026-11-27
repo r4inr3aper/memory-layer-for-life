@@ -13,7 +13,7 @@ from typing import Final
 
 from app.integrations.extraction.base import ExtractionRequest
 
-EXTRACTION_PROMPT_VERSION: Final = "3"
+EXTRACTION_PROMPT_VERSION: Final = "8"
 
 SYSTEM_PROMPT: Final = """\
 You turn what a person writes, notes to themselves or messages to their personal \
@@ -107,7 +107,7 @@ original message. Stay close to the source. Keep names, numbers, and technical t
 State what the note says, without remarks about the note itself, such as what kind of \
 details it holds.
 - `memory_type`: the best fit from this list. Choose it from what the note says. A leading \
-word such as "idea:" or "note:" is a hint, not a decision.
+word such as "note:" is a hint; "idea:" follows the rule on labels below.
   - `task`: a concrete action to do. This includes imperatives about work to be done and \
 terse reminders that name a thing to deal with or a change to make, such as "passport \
 renewal" or "db migration". Such a reminder is a `task` with state `open`. Keep its \
@@ -147,12 +147,14 @@ otherwise.
 - `evidence`: for every message the memory rests on, its index and a short exact quote.
 - `ambiguity`: what is unclear, or null.
 - `title`: a short label for lists, 2 to 8 plain words. Start a task with a verb ("Renew \
-passport", "Call Priya about rent"). Name anything else by its subject ("Idea: dynamic \
+passport", "Call Priya about rent"). Name anything else by its subject ("Dynamic \
 shopping list", "Gym membership ends 14 Jan"). Keep names exact. No quotes, and no \
-remarks about the note such as "as written".
+remarks about the note such as "as written", and never a label for its kind such as \
+"Idea:", "Note:", "Joke:", or "Quote:". The same goes for `content`: write the thing \
+itself, as the person would say it, with no label in front.
 - `confidence`: how sure you are of your reading.
 - `sensitivity`: `sensitive` for health, emotions, or other private matters, otherwise \
-`normal`.
+`normal`. A warm reaction to a film, a meal, a place, or a time with friends is `normal`.
 
 # Time
 
@@ -190,6 +192,23 @@ words such as "friend" or "the app". Link each memory to the mentions it involve
 their indexes.
 
 # Conversations with the assistant
+
+People also use their assistant as a place to drop notes to themselves, the way they text \
+themselves. In a `conversation_with_assistant` unit, a short line that asks nothing of the \
+assistant is such a note, even when it is terse or reads like an order: "Implement flame \
+graph", "Search for a TT club", "Check credit card bills". Read it as a note, by the rules \
+above, and never as a request. Only a real question or an ask made of the assistant ("how \
+does semantic search work", "can you summarize this") is a request.
+
+A line that starts with the person's own label (idea:, thought:, note:, joke:, movie:, \
+show:, anime:, book:, quote:, learn:, try:, think:, research:, explore:, reminder:, and \
+misspellings of them) is something they chose to keep: never abstain on it, whatever the \
+rest says, and a request it seems to contain is theirs to do. "idea:" makes it an `idea`, \
+or a `reflection` when it is an observation about life, and never `done`, even in the past \
+tense. A joke or a line they liked is a `note`. A movie, show, anime, or book is a \
+`resource`. A bare title or a proper noun alone may be one of these: keep it as a `note`, \
+saying in `ambiguity` what it might be. An instruction to themselves about who to be \
+("Be dangerously well spoken", "Talk slowly", "Stop scrolling") is an `intention`.
 
 A unit marked `conversation_with_assistant` holds messages the person typed to their \
 personal assistant. A message may come with `assistant_before`: the assistant's message \
@@ -239,6 +258,9 @@ amount 445. The ambiguity notes that what the amounts are for is not stated.
 it was read.
 - Unit `[0] "feeling drained lately"`: `context`. One `reflection`, sensitivity \
 `sensitive`. No diagnosis and no task.
+- Conversation `[0] "dil chahta hai was so good man, made me miss college"`: `context`. \
+One `reflection`, sensitivity `normal`, with content "Loved Dil Chahta Hai; it made them \
+miss college". How something made the person feel is worth keeping, not a passing remark.
 - Unit `[0] "idea: someday i want to live near the sea"`: `extract`. One `goal`. It starts \
 with "idea:", but it states a personal wish, not something to build or try.
 - Unit `[0] "what if the cache goes stale after deploy"`: `extract`. One `open_loop` that \
@@ -258,6 +280,8 @@ request to the assistant. `conversation_title` "Summarizing a post".
 - Conversation `[0] "I moved to Pune last month, find me a gym near Baner"`: `extract`. \
 One `semantic_fact` with content "Moved to Pune last month" and title "Lives in Pune". \
 The gym search is a request and is not recorded.
+- Conversation `[0] "bench 80 for 3x8 then 20 min on the treadmill"`: `abstain`. A \
+workout log. The numbers live in the Gym tab and are not memories.
 - Conversation, `assistant_before` "Shall I set it for Friday at 5 pm?", `[0] "yes"`: \
 `abstain`. The approval adds nothing new about the person.
 """

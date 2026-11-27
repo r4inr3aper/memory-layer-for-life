@@ -41,6 +41,7 @@ os.environ["RETRIEVAL_INDEXER_ENABLED"] = "false"
 # Failed memory saves are retried by tests that cover it, never in the background.
 os.environ["PIPELINE_WORKER_ENABLED"] = "false"
 os.environ["PROACTIVE_ENABLED"] = "false"
+os.environ["FOLLOW_UPS_ENABLED"] = "false"
 os.environ["SOURCE_SYNC_ENABLED"] = "false"
 os.environ["PUSH_NOTIFICATIONS_ENABLED"] = "false"
 

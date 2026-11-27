@@ -29,7 +29,7 @@ describe('MemoryEditorModal', () => {
 
     await fireEvent.press(screen.getByText('Save'));
 
-    expect(await screen.findByText('Write what Cooper should remember.')).toBeTruthy();
+    expect(await screen.findByText('Write what Zoop should remember.')).toBeTruthy();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

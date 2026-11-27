@@ -124,8 +124,11 @@ class Settings(BaseSettings):
     # user can spend the daily prompt limit, so a private deployment lists its people
     # here (a JSON list of email addresses). Empty: everyone who signs in.
     ACCESS_ALLOWED_EMAILS: list[str] = Field(default_factory=list)
+    # Who sees the owner console and has no message limit (ADR-078). A list so that a
+    # deployment can replace it; always checked against a Google sign-in.
+    OWNER_EMAILS: list[str] = Field(default_factory=lambda: ["r4inr3aper@gmail.com"])
 
-    # Assistant (Cooper). The model defaults to ANTHROPIC_MODEL.
+    # Assistant (Zoop). The model defaults to ANTHROPIC_MODEL.
     ASSISTANT_MODEL: str | None = None
     ASSISTANT_EFFORT: EffortLevel = "medium"
     ASSISTANT_MAX_TOKENS: int = Field(default=8000, gt=0)
@@ -211,6 +214,9 @@ class Settings(BaseSettings):
     # Reminders and daily briefs. The API sends due ones itself while this is true.
     PROACTIVE_ENABLED: bool = True
     PROACTIVE_POLL_SECONDS: float = Field(default=60.0, gt=0)
+    # Checks on what Zoop stays on (ADR-061).
+    FOLLOW_UPS_ENABLED: bool = True
+    FOLLOW_UP_POLL_SECONDS: float = Field(default=300.0, gt=0)
     SCHEDULER_ENABLED: bool = True
     SCHEDULER_POLL_SECONDS: float = Field(default=60.0, gt=0)
     SCHEDULER_BATCH_SIZE: int = Field(default=10, ge=1)
@@ -411,7 +417,7 @@ class Settings(BaseSettings):
             return int(v)
         return v
 
-    @field_validator("ACCESS_ALLOWED_EMAILS")
+    @field_validator("ACCESS_ALLOWED_EMAILS", "OWNER_EMAILS")
     @classmethod
     def normalize_allowed_emails(cls, v: list[str]) -> list[str]:
         """Compared case-insensitively; blanks are dropped."""

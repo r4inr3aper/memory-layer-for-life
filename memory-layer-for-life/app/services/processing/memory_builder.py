@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from app.domain.enums import MemoryStatus, MemoryType, SourceRole
+from app.domain.enums import MemoryState, MemoryStatus, MemoryType, SourceRole
 from app.domain.life_state import LIFE_TYPES
 from app.domain.memory_policy import clean_title
 from app.domain.normalization import contains_quote, normalize_for_matching
@@ -117,7 +117,12 @@ class MemoryBuilder:
 
         metadata = MemoryMetadata(
             disposition=output.disposition,
-            state=memory.state,
+            # An idea is never finished work, however it was worded ("idea: built a tool").
+            state=(
+                MemoryState.NOT_APPLICABLE
+                if memory.memory_type == MemoryType.IDEA and memory.state == MemoryState.DONE
+                else memory.state
+            ),
             sensitivity=memory.sensitivity,
             ambiguity=memory.ambiguity,
             temporal=memory.temporal,

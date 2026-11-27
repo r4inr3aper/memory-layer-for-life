@@ -14,7 +14,7 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { AppText, Button, ListRow } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { continuous } from '@/constants/theme';
 import { Tool } from '@/types/tools';
 
@@ -33,6 +33,7 @@ export interface ToolCardProps {
 
 /** The app's logo on a rounded tile, the size of a list row's icon tile by default. */
 export function AppGlyph({ tool, size = 30 }: { tool: Tool; size?: number }) {
+  const styles = useStyles();
   const logoSize = Math.round(size * 0.68);
   return (
     <View
@@ -67,6 +68,7 @@ export const ToolCard: React.FC<ToolCardProps> = ({
   onManage,
   leading,
 }) => {
+  const Colors = usePalette();
   const isConnected = tool.status === 'connected';
   const isPending = tool.status === 'pending';
   const isFailed = tool.status === 'failed';
@@ -122,7 +124,7 @@ export const ToolCard: React.FC<ToolCardProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   glyph: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -139,4 +141,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Colors.tintFill,
   },
-});
+}));

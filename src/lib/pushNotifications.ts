@@ -18,6 +18,7 @@
  * call into it is guarded: notifications must never break the app.
  */
 
+import { Tile } from "@/constants/colors";
 import { getMe, registerPushToken, unregisterPushToken } from "@/lib/api/me";
 import { importNotifications } from "@/lib/notificationsModule";
 import { supabase } from "@/lib/supabase";
@@ -31,6 +32,8 @@ import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
 
 const ANDROID_CHANNEL_ID = "default";
+// The mascot's orange; Android tints the small icon with it.
+export const ACCENT = Tile.chilli.surface;
 // The token this device registered last, so signing out can unregister it.
 const TOKEN_STORAGE_KEY = "zoop.pushToken";
 const UNREGISTER_TIMEOUT_MS = 5000;
@@ -59,9 +62,13 @@ function hasPushPlatformConfig(): boolean {
   );
 }
 
-/** Loads `expo-notifications`, or resolves to `null` where it cannot run. */
-function loadNotifications(): Promise<NotificationsModule | null> {
-  if (Platform.OS === "web" || isExpoGo() || !hasPushPlatformConfig()) {
+/**
+ * Loads `expo-notifications`, or resolves to `null` where it cannot run. Firebase is not a
+ * condition here: only asking for a push token touches it, so a build without Firebase can
+ * still fire reminders from the phone (ADR-079). `pushSetup` guards the token.
+ */
+export function loadNotifications(): Promise<NotificationsModule | null> {
+  if (Platform.OS === "web" || isExpoGo()) {
     return Promise.resolve(null);
   }
   loadedModule ??= importNotifications()
@@ -128,15 +135,29 @@ async function pushSetup(): Promise<{
 }
 
 /** Android 13+ shows the permission prompt, and shows notifications, only once a channel exists. */
-async function ensureChannel(
+export async function ensureChannel(
   Notifications: NotificationsModule,
 ): Promise<void> {
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
-      name: "Scheduled task results",
-      importance: Notifications.AndroidImportance.DEFAULT,
-    });
-  }
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
+    name: "From Zoop",
+    importance: Notifications.AndroidImportance.DEFAULT,
+    lightColor: ACCENT,
+  });
+  await Notifications.setNotificationChannelAsync("reminders", {
+    name: "Reminders",
+    description: "What you asked to be reminded of, at the time you chose.",
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 180, 90, 180],
+    lightColor: ACCENT,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+  });
+  await Notifications.setNotificationChannelAsync("routines", {
+    name: "Routines",
+    description: "When a routine has run.",
+    importance: Notifications.AndroidImportance.HIGH,
+    lightColor: ACCENT,
+  });
 }
 
 async function registerDevice(
@@ -150,6 +171,8 @@ async function registerDevice(
   await registerPushToken({
     token,
     platform: Platform.OS === "ios" ? "ios" : "android",
+    // This phone fires its own reminders, so the server must not push them as well.
+    local_reminders: true,
   });
   await rememberToken(token);
   return token;
@@ -254,6 +277,22 @@ async function rememberedToken(): Promise<string | null> {
   }
 }
 
+/** Clears everything Zoop has waiting on this phone. */
+export async function cancelLocalNotifications(): Promise<void> {
+  try {
+    const Notifications = await loadNotifications();
+    if (!Notifications) return;
+    const held = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      held
+        .filter((item) => item.identifier.startsWith("zoop:"))
+        .map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)),
+    );
+  } catch (error) {
+    console.warn("[notifications] Could not clear what was scheduled:", error);
+  }
+}
+
 /**
  * Registers this device (its push token and timezone) each time a user signs in, including
  * a saved session at launch.
@@ -270,6 +309,8 @@ export function usePushRegistration() {
       if (nextUserId === userId) return;
       userId = nextUserId;
       if (timer) clearTimeout(timer);
+      // Whoever uses this phone next must not get the last person's reminders.
+      if (!nextUserId) void cancelLocalNotifications();
       if (nextUserId) {
         // Supabase asks not to call its methods (the API client reads the session) from
         // inside this callback, so registration starts right after it returns.
@@ -287,18 +328,26 @@ export function usePushRegistration() {
   }, []);
 }
 
-/** Shows notifications that arrive while the app is open, as banners. Native only. */
+/**
+ * What happens to a notification while the app is open. Zoop's own are drawn inside the app
+ * (`NotificationBanner`), so the system's banner stays out of the way. Native only.
+ */
 export function configureForegroundNotifications() {
   void loadNotifications().then((Notifications) => {
     try {
-      Notifications?.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldShowBanner: true,
-          shouldShowList: true,
-          // Android shows no heads-up banner without sound.
-          shouldPlaySound: true,
-          shouldSetBadge: false,
-        }),
+      if (!Notifications) return;
+      void ensureChannel(Notifications).catch(() => undefined);
+      Notifications.setNotificationHandler({
+        handleNotification: async (notification) => {
+          const ours = typeof notification.request.content.data?.kind === "string";
+          return {
+            shouldShowBanner: !ours,
+            shouldShowList: true,
+            // Android shows no heads-up banner without sound.
+            shouldPlaySound: !ours,
+            shouldSetBadge: false,
+          };
+        },
       });
     } catch (error) {
       console.warn(
@@ -307,6 +356,14 @@ export function configureForegroundNotifications() {
       );
     }
   });
+}
+
+type ActionHandler = (data: Record<string, unknown>, action: string) => unknown;
+let onAction: ActionHandler | null = null;
+
+/** Who answers a tap on one of Zoop's own notifications (`localNotifications.ts`). */
+export function setNotificationActionHandler(handler: ActionHandler) {
+  onAction = handler;
 }
 
 /**
@@ -328,8 +385,12 @@ export function useNotificationThreadTaps(
     const handleResponse = (
       response: ExpoNotifications.NotificationResponse,
     ) => {
-      const threadId: unknown =
-        response.notification.request.content.data?.thread_id;
+      const data = response.notification.request.content.data;
+      if (typeof data?.kind === "string") {
+        void onAction?.(data, response.actionIdentifier);
+        return;
+      }
+      const threadId: unknown = data?.thread_id;
       if (typeof threadId === "string" && threadId) {
         onOpenThreadRef.current(threadId);
       }

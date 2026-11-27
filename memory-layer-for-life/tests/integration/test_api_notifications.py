@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.domain.errors import AssistantModelError, IntegrationError
 from app.models.push_token import PushToken
 from tests.integration.conftest import AssistantHarness
-from tests.support.app_api import API, confirmed_schedule, main_thread, run_now
+from tests.support.app_api import API, confirmed_schedule, routine_thread, run_now
 from tests.support.assistant import new_principal, say
 
 PHONE = "ExponentPushToken[phone]"
@@ -104,7 +104,7 @@ async def test_a_finished_run_notifies_every_device_and_leads_to_the_result(
 
     run = await run_now(assistant_api, headers, schedule["id"])
 
-    thread_id = await main_thread(assistant_api, headers)
+    thread_id = await routine_thread(assistant_api, headers, schedule["id"])
     sent = assistant_api.push.sent
     assert sorted(message.token for message in sent) == [PHONE, TABLET]
     message = sent[0]

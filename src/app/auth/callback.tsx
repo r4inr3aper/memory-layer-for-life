@@ -9,7 +9,7 @@
  * restarted while the browser was open), this screen moves on by itself.
  */
 
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { showToast } from '@/context/ToastContext';
 import { getErrorMessage } from '@/lib/api/client';
 import { signInFromUrl } from '@/lib/authRedirect';
@@ -23,6 +23,8 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 const FALLBACK_MS = 4000;
 
 export default function AuthCallbackScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const router = useRouter();
 
   // The link that opened this screen carries the session. The sign-in screen reads it from
@@ -61,11 +63,11 @@ export default function AuthCallbackScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   container: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.systemBackground,
   },
-});
+}));

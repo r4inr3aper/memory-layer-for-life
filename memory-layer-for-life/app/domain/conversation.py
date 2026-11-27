@@ -76,6 +76,8 @@ _APPROVAL_PREFIXES: Final = (
     "send it",
     "create it",
 )
+# A whole word: "yesterday" is not "yes", and "okra" is not "ok".
+_APPROVAL: Final = re.compile(rf"(?:{'|'.join(_APPROVAL_PREFIXES)})\b")
 _APPROVAL_BLOCKERS: Final = ("?", " not ", " don't", " dont", " stop", " cancel")
 _EDGE_PUNCTUATION: Final = ".,;:!?\"'()[]{}"
 
@@ -91,6 +93,24 @@ _FILLER: Final = re.compile(
 )
 
 
+# Provider key shapes, and a word that says what follows is a credential. A wifi password
+# is left alone: it is low stakes, and being asked for it later is the point of a memory.
+_WIFI: Final = re.compile(r"\bwi-?fi\b", re.IGNORECASE)
+_SECRETS: Final = (
+    re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{16,}"),
+    re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{30,}"),
+    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\."),
+    re.compile(
+        r"\b(?:pass\s?word|passcode|pwd|otp|api[\s_-]?key|secret[\s_-]?key)\b\s*(?:is|:|=|-)\s*\S+",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bpin\b\s*(?:is|:|=)\s*\d{4}\b", re.IGNORECASE),
+)
+
+
 class Admission(StrEnum):
     # Says something that may be worth remembering; the extractor decides.
     CAPTURE = "capture"
@@ -100,17 +120,23 @@ class Admission(StrEnum):
     APPROVAL = "approval"
     # Said already within the window: dropped.
     REPEAT = "repeat"
+    # A key, a password, or a one-time code: never read, never kept as a memory.
+    SECRET = "secret"
 
 
 def is_explicit_approval(text: str) -> bool:
-    """True when a short user message clearly approves executing a pending action."""
+    """True when a short line reads as a go-ahead, which gives memory nothing to keep.
+
+    This only sorts chat lines for memory. It approves nothing: an action runs when the
+    user taps Approve on its card (ADR-058).
+    """
     cleaned = re.sub(r"\s+", " ", text.strip().lower())
     if not cleaned or len(cleaned) > 80:
         return False
     framed = f" {cleaned} "
     if any(blocker in framed for blocker in _APPROVAL_BLOCKERS):
         return False
-    return any(cleaned.startswith(prefix) for prefix in _APPROVAL_PREFIXES)
+    return _APPROVAL.match(cleaned) is not None
 
 
 def repeat_key(text: str) -> str:
@@ -118,9 +144,31 @@ def repeat_key(text: str) -> str:
     return " ".join(text.lower().split()).strip(_EDGE_PUNCTUATION + " ")
 
 
+def looks_like_secret(text: str) -> bool:
+    """A credential dropped into the chat. People paste these to themselves, and a memory
+    would hand it to the model on every later search."""
+    if not _WIFI.search(text) and any(pattern.search(text) for pattern in _SECRETS):
+        return True
+    return _is_random_token(text.strip())
+
+
+def _is_random_token(text: str) -> bool:
+    """One unbroken string mixing every kind of character, the way passwords do."""
+    if len(text) < 10 or len(text) > 128 or any(char.isspace() for char in text) or "://" in text:
+        return False
+    return (
+        any(char.islower() for char in text)
+        and any(char.isupper() for char in text)
+        and any(char.isdigit() for char in text)
+        and any(not char.isalnum() for char in text)
+    )
+
+
 def admission(text: str, *, said_recently: Collection[str] = ()) -> Admission:
     """Whether a line the user wrote can carry a memory. ``said_recently`` holds the
     ``repeat_key`` of lines already captured within the window."""
+    if looks_like_secret(text):
+        return Admission.SECRET
     words = text.split()
     if len(words) < MIN_WORDS:
         return Admission.TOO_SHORT
@@ -195,7 +243,7 @@ def plan_segment(
             continue
         decision = admission(text, said_recently=seen)
         seen.add(repeat_key(text))
-        if decision is Admission.REPEAT:
+        if decision in (Admission.REPEAT, Admission.SECRET):
             continue
         captured.append(CapturedLine(line, assistant_before, decision))
     return SegmentPlan(tuple(captured), through)

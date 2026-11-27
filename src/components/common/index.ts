@@ -9,5 +9,5 @@ export {
     SettingsMenuModal,
     type SettingsMenuModalProps
 } from "./SettingsMenuModal";
-export { SidebarDrawer, type SidebarDrawerProps } from "./SidebarDrawer";
+export { LookBack, type LookBackProps } from "./LookBack";
 

@@ -8,6 +8,8 @@ are persisted on processing runs and written to logs.
 
 from typing import ClassVar
 
+from app.domain.brand import PRODUCT_NAME
+
 
 class DomainError(Exception):
     """Base class for rule violations and pipeline failures."""
@@ -108,6 +110,15 @@ class InvalidExtractionOutputError(ExtractionError):
         self.raw_output = raw_output
 
 
+class UnknownSkillError(DomainError):
+    """A message asked for a skill that does not exist, or no longer does."""
+
+    code = "UNKNOWN_SKILL"
+
+    def __init__(self) -> None:
+        super().__init__("That skill is not available any more. Pick another one.")
+
+
 class ProviderNotConfiguredError(DomainError):
     """A model call was requested but no provider API key is configured."""
 
@@ -165,6 +176,15 @@ class AuthenticationRequiredError(DomainError):
     code = "AUTHENTICATION_REQUIRED"
 
 
+class AccountClosedError(DomainError):
+    """A sign-in for an account its owner has closed."""
+
+    code = "ACCOUNT_CLOSED"
+
+    def __init__(self) -> None:
+        super().__init__("This account was closed.")
+
+
 class AccessNotAllowedError(DomainError):
     """A signed-in user who is not on this deployment's access list."""
 
@@ -172,8 +192,8 @@ class AccessNotAllowedError(DomainError):
 
     def __init__(self) -> None:
         super().__init__(
-            "This Muse is private, and your account is not on its access list. Ask its "
-            "owner to add your email address."
+            f"This {PRODUCT_NAME} is private, and your account is not on its access list. "
+            "Ask its owner to add your email address."
         )
 
 
@@ -256,6 +276,36 @@ class JobApplicationDraftError(DomainError):
     """A message has no sendable job application draft card."""
 
     code = "JOB_APPLICATION_DRAFT_UNAVAILABLE"
+
+
+class FollowUpLimitError(DomainError):
+    """A user has as many open follow-ups as one account may (ADR-061)."""
+
+    code = "FOLLOW_UP_LIMIT"
+
+
+class InvalidMoveLibraryError(DomainError):
+    """``app/moves/library.yaml`` has a broken entry. Raised at startup (ADR-060)."""
+
+    code = "INVALID_MOVE_LIBRARY"
+
+
+class AppActionError(DomainError):
+    """An action on a card cannot be approved or declined as asked (ADR-058)."""
+
+    code = "APP_ACTION_UNAVAILABLE"
+
+
+class ActionOutcomeUnknownError(AppActionError):
+    """The app was called and no answer came back, so the action may have gone through."""
+
+    code = "APP_ACTION_OUTCOME_UNKNOWN"
+
+    def __init__(self, app_name: str) -> None:
+        super().__init__(
+            f"{app_name} did not answer, so this may have gone through. Check {app_name} "
+            "before trying again."
+        )
 
 
 class InvalidScheduleError(DomainError):
@@ -377,6 +427,54 @@ class FileReadError(DomainError):
     """A file could not be read into text (the model failed or refused)."""
 
     code = "FILE_READ_FAILED"
+
+
+class ChannelUnavailableError(DomainError):
+    """Today's cards for a channel could not be made: the model or the web failed (ADR-070)."""
+
+    code = "CHANNEL_UNAVAILABLE"
+
+
+class ChannelLimitError(DomainError):
+    """A user has as many channels as one account may (ADR-070)."""
+
+    code = "CHANNEL_LIMIT"
+
+
+class InvalidPersonaError(DomainError):
+    """The note on how Zoop should sound cannot be saved. The message is shown to the user."""
+
+    code: ClassVar[str] = "INVALID_PERSONA"
+
+
+class InvalidUsualWeekError(DomainError):
+    """A usual week that cannot be saved (ADR-079)."""
+
+    code = "INVALID_USUAL_WEEK"
+
+
+class OwnerOnlyError(DomainError):
+    """Something only the owner of the app may do (ADR-078)."""
+
+    code = "OWNER_ONLY"
+
+
+class InvalidAccessChangeError(DomainError):
+    """A change to the access list that cannot be made."""
+
+    code = "INVALID_ACCESS_CHANGE"
+
+
+class InvalidWorkoutError(DomainError):
+    """A workout that cannot be recorded, such as one dated in the future (ADR-077)."""
+
+    code = "INVALID_WORKOUT"
+
+
+class MindUnavailableError(DomainError):
+    """The user's thoughts could not be read together: the model failed or is not set up."""
+
+    code = "MIND_UNAVAILABLE"
 
 
 class InvalidAttachmentError(DomainError):

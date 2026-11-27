@@ -55,11 +55,12 @@ import {
 import { AppText, type TextTone } from '@/components/ui/AppText';
 import { IconButton } from '@/components/ui/IconButton';
 import { IconTile } from '@/components/ui/List';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline, Radius, ScreenMargin, continuous } from '@/constants/theme';
 import type { MemoryItem, MemoryStatus } from '@/lib/api/types';
 import { formatRelativeTime } from '@/lib/formatTime';
-import { memoryStatusLabel, memoryTypeLabel } from '@/lib/memories';
+import { memoryStatusLabel } from '@/lib/memories';
+import { Hues } from '@/constants/colors';
 
 // The metrics of ListRow, so these rows line up with every other list in the app.
 const ROW_PADDING = 16;
@@ -67,7 +68,7 @@ const TILE_SIZE = 30;
 const TILE_GAP = 14;
 
 /** Where the hairline between rows starts when the rows lead with a tile or an avatar. */
-export const LEADING_INSET = ROW_PADDING + TILE_SIZE + TILE_GAP;
+export const LEADING_INSET = ROW_PADDING;
 
 // --- Leading marks -----------------------------------------------------------------------
 
@@ -77,25 +78,25 @@ interface Mark {
 }
 
 const MEMORY_KINDS: Record<string, Mark> = {
-  semantic_fact: { icon: InformationCircleIcon, color: Colors.systemBlue },
-  episodic_event: { icon: Calendar03Icon, color: Colors.systemRed },
-  preference: { icon: FavouriteIcon, color: Colors.systemPink },
-  intention: { icon: Flag02Icon, color: Colors.systemIndigo },
-  task: { icon: CheckmarkCircle02Icon, color: Colors.systemBlue },
-  commitment: { icon: Agreement01Icon, color: Colors.systemIndigo },
-  goal: { icon: Target02Icon, color: Colors.systemGreen },
-  project: { icon: Folder01Icon, color: Colors.systemTeal },
-  decision: { icon: GitBranchIcon, color: Colors.systemPurple },
-  idea: { icon: BulbIcon, color: Colors.systemOrange },
-  open_loop: { icon: RepeatIcon, color: Colors.systemOrange },
-  plan: { icon: Route01Icon, color: Colors.systemTeal },
-  note: { icon: Note01Icon, color: Colors.systemGray },
-  reflection: { icon: Leaf01Icon, color: Colors.systemPurple },
-  resource: { icon: Link01Icon, color: Colors.systemTeal },
-  financial_note: { icon: Money03Icon, color: Colors.systemGreen },
+  semantic_fact: { icon: InformationCircleIcon, color: Hues.blue },
+  episodic_event: { icon: Calendar03Icon, color: Hues.red },
+  preference: { icon: FavouriteIcon, color: Hues.pink },
+  intention: { icon: Flag02Icon, color: Hues.indigo },
+  task: { icon: CheckmarkCircle02Icon, color: Hues.blue },
+  commitment: { icon: Agreement01Icon, color: Hues.indigo },
+  goal: { icon: Target02Icon, color: Hues.green },
+  project: { icon: Folder01Icon, color: Hues.teal },
+  decision: { icon: GitBranchIcon, color: Hues.purple },
+  idea: { icon: BulbIcon, color: Hues.orange },
+  open_loop: { icon: RepeatIcon, color: Hues.orange },
+  plan: { icon: Route01Icon, color: Hues.teal },
+  note: { icon: Note01Icon, color: Hues.gray },
+  reflection: { icon: Leaf01Icon, color: Hues.purple },
+  resource: { icon: Link01Icon, color: Hues.teal },
+  financial_note: { icon: Money03Icon, color: Hues.green },
 };
 
-const OTHER_KIND: Mark = { icon: Brain01Icon, color: Colors.systemGray };
+const OTHER_KIND: Mark = { icon: Brain01Icon, color: Hues.gray };
 
 /** The glyph and color that mark a kind of memory ("semantic_fact", "preference"). */
 export function memoryKind(memoryType: string): Mark {
@@ -103,18 +104,19 @@ export function memoryKind(memoryType: string): Mark {
 }
 
 const ENTITY_KINDS: Record<string, Mark> = {
-  organization: { icon: Building03Icon, color: Colors.systemIndigo },
-  project: { icon: Folder01Icon, color: Colors.systemTeal },
-  concept: { icon: BulbIcon, color: Colors.systemOrange },
-  place: { icon: Location01Icon, color: Colors.systemRed },
-  event: { icon: Calendar03Icon, color: Colors.systemPink },
-  technology: { icon: CubeIcon, color: Colors.systemGray },
-  topic: { icon: Tag01Icon, color: Colors.systemPurple },
+  organization: { icon: Building03Icon, color: Hues.indigo },
+  project: { icon: Folder01Icon, color: Hues.teal },
+  concept: { icon: BulbIcon, color: Hues.orange },
+  place: { icon: Location01Icon, color: Hues.red },
+  event: { icon: Calendar03Icon, color: Hues.pink },
+  technology: { icon: CubeIcon, color: Hues.gray },
+  topic: { icon: Tag01Icon, color: Hues.purple },
 };
 
 /** A person's monogram, as Contacts shows it; a tile for a place, a project, or a thing. */
 export function EntityAvatar({ type, name }: { type: string; name: string }) {
-  const mark = type === 'person' ? null : (ENTITY_KINDS[type] ?? { icon: Tag01Icon, color: Colors.systemGray });
+  const styles = useStyles();
+  const mark = type === 'person' ? null : (ENTITY_KINDS[type] ?? { icon: Tag01Icon, color: Hues.gray });
   if (mark) {
     return <IconTile icon={mark.icon} color={mark.color} />;
   }
@@ -131,6 +133,7 @@ export function EntityAvatar({ type, name }: { type: string; name: string }) {
 
 /** The uppercase footnote above a group, with an optional action at its right. */
 export function InsetGroupHeader({ title, action }: { title: string; action?: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={[styles.groupHeader, action ? styles.groupHeaderWithAction : null]}>
       <AppText variant="footnote" color="secondary" style={styles.groupHeaderText} numberOfLines={1}>
@@ -151,6 +154,7 @@ export interface InsetCellProps {
 
 /** One row of an inset group in a virtualized list (see the top of this file). */
 export function InsetCell({ first, last, inset = ROW_PADDING, children }: InsetCellProps) {
+  const styles = useStyles();
   return (
     <View style={[styles.cell, continuous, first && styles.cellFirst, last && styles.cellLast]}>
       {first ? null : (
@@ -173,6 +177,7 @@ export interface CellPressableProps extends Omit<PressableProps, 'style' | 'chil
  * does (cells highlight; they do not scale).
  */
 export function CellPressable({ children, style, onPressIn, onPressOut, ...props }: CellPressableProps) {
+  const styles = useStyles();
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
@@ -220,11 +225,11 @@ export const MemoryRow: React.FC<MemoryRowProps> = ({
   onRetract,
   busy = false,
 }) => {
+  const styles = useStyles();
+  const Colors = usePalette();
   // The whole cell highlights, the quick buttons' strip included, while the text is held.
   const [pressed, setPressed] = useState(false);
-  const kind = memoryKind(memory.memory_type);
-  const meta = [memoryTypeLabel(memory.memory_type), formatRelativeTime(memory.created_at)];
-  if (memory.created_by === 'user') meta.push('Written by you');
+  const meta = [formatRelativeTime(memory.created_at)];
   const hasQuickActions = Boolean(onAccept || onRetract);
 
   return (
@@ -238,12 +243,9 @@ export const MemoryRow: React.FC<MemoryRowProps> = ({
         pressRetentionOffset={16}
         accessibilityRole="button"
         accessibilityHint="Opens the memory">
-        <View style={styles.tile}>
-          <IconTile icon={kind.icon} color={kind.color} />
-        </View>
         <View style={styles.texts}>
           <AppText variant="body" numberOfLines={3}>
-            {memory.content}
+            {memory.display_text ?? memory.content}
           </AppText>
           <View style={styles.metaRow}>
             {memory.sensitive ? (
@@ -316,7 +318,7 @@ export const MemoryRow: React.FC<MemoryRowProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   // Grouping
   groupHeader: {
     marginHorizontal: ScreenMargin,
@@ -376,7 +378,7 @@ const styles = StyleSheet.create({
     borderRadius: TILE_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.systemGray,
+    backgroundColor: Hues.gray,
   },
   // Memory row
   row: {
@@ -425,6 +427,6 @@ const styles = StyleSheet.create({
   quickRetract: {
     backgroundColor: Colors.errorLight,
   },
-});
+}));
 
 export default MemoryRow;

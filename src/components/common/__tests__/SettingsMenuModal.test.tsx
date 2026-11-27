@@ -1,9 +1,6 @@
 import { render, screen } from '@testing-library/react-native';
 import { SettingsMenuModal } from '@/components/common/SettingsMenuModal';
 
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock('@hugeicons/react-native', () => ({ HugeiconsIcon: () => null }));
 jest.mock('@hugeicons/core-free-icons', () => ({}));
 
@@ -14,40 +11,44 @@ async function renderMenu(props: { showChatActions?: boolean; canDeleteChat?: bo
   await render(
     <SettingsMenuModal
       visible
+      top={0}
       onClose={noop}
-      onEditAvatar={noop}
-      onRename={noop}
+      onNewChat={noop}
+      onOpenSettings={noop}
+      onOpenMemories={noop}
+      onOpenStory={noop}
+      onOpenYourZoop={noop}
       onClearChat={noop}
-      onDeleteChat={noop}
       onShareChat={noop}
+      onDeleteChat={noop}
       {...props}
     />
   );
 }
 
 describe('SettingsMenuModal', () => {
-  it('offers only the agent items when no chat is on screen', async () => {
-    await renderMenu({ showChatActions: false, canDeleteChat: true });
+  it('offers a new chat and Settings when no chat is on screen', async () => {
+    await renderMenu({ showChatActions: false });
 
-    expect(await screen.findByText('Edit Mascot & Avatar')).toBeTruthy();
-    expect(screen.getByText('Rename Agent')).toBeTruthy();
-    expect(screen.queryByText('Share Chat')).toBeNull();
-    expect(screen.queryByText('Clear Messages')).toBeNull();
-    expect(screen.queryByText('Delete Chat')).toBeNull();
+    expect(await screen.findByText('New chat')).toBeTruthy();
+    expect(screen.getByText('Settings')).toBeTruthy();
+    expect(screen.queryByText('Share this chat')).toBeNull();
+    expect(screen.queryByText('Clear messages')).toBeNull();
+    expect(screen.queryByText('Delete this chat')).toBeNull();
   });
 
   it('offers the chat actions while a chat is open', async () => {
-    await renderMenu({ showChatActions: true, canDeleteChat: false });
-
-    expect(await screen.findByText('Share Chat')).toBeTruthy();
-    expect(screen.getByText('Clear Messages')).toBeTruthy();
-    // The main chat can only be cleared.
-    expect(screen.queryByText('Delete Chat')).toBeNull();
-  });
-
-  it('offers Delete for a side chat', async () => {
     await renderMenu({ showChatActions: true, canDeleteChat: true });
 
-    expect(await screen.findByText('Delete Chat')).toBeTruthy();
+    expect(await screen.findByText('Share this chat')).toBeTruthy();
+    expect(screen.getByText('Clear messages')).toBeTruthy();
+    expect(screen.getByText('Delete this chat')).toBeTruthy();
+  });
+
+  it('never offers to delete the Zoop chat', async () => {
+    await renderMenu({ showChatActions: true, canDeleteChat: false });
+
+    expect(await screen.findByText('Clear messages')).toBeTruthy();
+    expect(screen.queryByText('Delete this chat')).toBeNull();
   });
 });

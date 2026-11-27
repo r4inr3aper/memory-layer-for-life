@@ -9,6 +9,7 @@ import type {
   FeedbackBody,
   FeedbackResult,
   Me,
+  Persona,
   RegisterPushTokenBody,
   UpdateMeBody,
   Usage,
@@ -24,6 +25,32 @@ export function getMe(signal?: AbortSignal): Promise<Me> {
 /** Saves assistant personalization or the notification setting. Only sent fields change. */
 export function updateMe(body: UpdateMeBody): Promise<Me> {
   return apiRequest<Me>('/me', { method: 'PATCH', body });
+}
+
+/** How the assistant sounds. The server refuses a note that tries to do more than that. */
+export function savePersona(body: Persona): Promise<Me> {
+  return apiRequest<Me>('/me/persona', { method: 'PUT', body });
+}
+
+export interface StartOverPreview {
+  memories: number;
+  messages: number;
+  chats: number;
+  workouts: number;
+}
+
+/** What deleting would take, and the workouts it would leave alone. */
+export function getStartOverPreview(): Promise<StartOverPreview> {
+  return apiRequest<StartOverPreview>('/me/start-over');
+}
+
+/** Deletes every memory, message, and chat for good. The account and workouts stay. */
+export function startOver(): Promise<{ memories_deleted: number }> {
+  return apiRequest<{ memories_deleted: number }>('/me/start-over', {
+    method: 'POST',
+    body: { confirm: true },
+    timeoutMs: 60_000,
+  });
 }
 
 /** Today's usage against the daily prompt limit. */

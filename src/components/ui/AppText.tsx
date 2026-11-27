@@ -9,10 +9,20 @@
 
 import React from 'react';
 import { Text, type TextProps, type TextStyle } from 'react-native';
-import { Colors } from '@/constants/colors';
-import { Typography, type TypographyVariant } from '@/constants/theme';
 
-const TONES = {
+import { Display, type DisplayVariant, Typography, type TypographyVariant } from '@/constants/theme';
+import { makeStyles } from '@/context/ThemeContext';
+
+export type TextTone =
+  | 'primary'
+  | 'secondary'
+  | 'tertiary'
+  | 'tint'
+  | 'destructive'
+  | 'success'
+  | 'inverse';
+
+const useTones = makeStyles((Colors): Record<TextTone, string> => ({
   primary: Colors.label,
   secondary: Colors.secondaryLabel,
   tertiary: Colors.tertiaryLabel,
@@ -20,12 +30,12 @@ const TONES = {
   destructive: Colors.systemRed,
   success: Colors.systemGreen,
   inverse: Colors.white,
-} as const;
-
-export type TextTone = keyof typeof TONES;
+}));
 
 export interface AppTextProps extends TextProps {
   variant?: TypographyVariant;
+  /** The big type of Today and Moves, in place of `variant`. */
+  display?: DisplayVariant;
   /** A label tone, or any color. */
   color?: TextTone | (string & {});
   weight?: TextStyle['fontWeight'];
@@ -34,18 +44,20 @@ export interface AppTextProps extends TextProps {
 
 export function AppText({
   variant = 'body',
+  display,
   color = 'primary',
   weight,
   align,
   style,
   ...props
 }: AppTextProps) {
-  const tone = color in TONES ? TONES[color as TextTone] : color;
+  const tones = useTones();
+  const tone = color in tones ? tones[color as TextTone] : color;
   return (
     <Text
       {...props}
       style={[
-        Typography[variant],
+        display ? Display[display] : Typography[variant],
         { color: tone },
         weight !== undefined && { fontWeight: weight },
         align !== undefined && { textAlign: align },

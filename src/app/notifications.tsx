@@ -2,7 +2,7 @@
  * Notifications Screen ('/notifications')
  *
  * Push notifications for this account: the main switch (`notifications_enabled`), which
- * also asks for permission and registers this device's Expo push token, and what Cooper
+ * also asks for permission and registers this device's Expo push token, and what Zoop
  * sends on its own (ProactiveSettings): the daily brief, reminders, and quiet hours.
  *
  * A pushed screen with a large title over inset-grouped sections; anything that stops
@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HugeiconsIcon } from '@hugeicons/react-native';
@@ -25,11 +25,17 @@ import {
   ScreenHeader,
   useScrollY,
 } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { showToast } from '@/context/ToastContext';
 import { getErrorMessage, isAbortError } from '@/lib/api/client';
 import { getMe, updateMe } from '@/lib/api/me';
-import { getPushUnavailableReason, registerForPushNotifications } from '@/lib/pushNotifications';
+import {
+  type NotificationHealth,
+  notificationHealth,
+  openExactTimingSettings,
+  sendTestNotification,
+} from '@/lib/localNotifications';
+import { registerForPushNotifications } from '@/lib/pushNotifications';
 
 const PERMISSION_DENIED_MESSAGE =
   'Notifications are turned off for this app in your device settings. Allow them there to get results on this device.';
@@ -41,6 +47,8 @@ interface Notice {
 }
 
 export default function NotificationsScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const insets = useSafeAreaInsets();
   const { scrollY, onScroll } = useScrollY();
   const [isEnabled, setIsEnabled] = useState<boolean | null>(null);
@@ -59,6 +67,22 @@ export default function NotificationsScreen() {
         console.error('Failed to load notification setting:', error);
         setLoadError(getErrorMessage(error, "Couldn't load your notification setting"));
       });
+  }, []);
+
+  const [health, setHealth] = useState<NotificationHealth | null>(null);
+  const refreshHealth = useCallback(async () => {
+    setHealth(await notificationHealth().catch(() => null));
+  }, []);
+  useEffect(() => {
+    let current = true;
+    void notificationHealth()
+      .catch(() => null)
+      .then((found) => {
+        if (current) setHealth(found);
+      });
+    return () => {
+      current = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -94,13 +118,13 @@ export default function NotificationsScreen() {
 
     try {
       const result = await registerForPushNotifications();
-      if (result.status === 'registered') {
-        showToast('Notifications are on');
-      } else if (result.status === 'denied') {
+      if (result.status === 'denied') {
         setNotice({ message: PERMISSION_DENIED_MESSAGE, showSettingsLink: true });
       } else {
-        setNotice({ message: result.reason });
+        // Without server push the phone still fires reminders; the rows below say so.
+        showToast('Notifications are on');
       }
+      void refreshHealth();
     } catch (error) {
       console.error('Failed to register for push notifications:', error);
       setNotice({
@@ -111,9 +135,19 @@ export default function NotificationsScreen() {
     }
   };
 
-  // Where push cannot work at all, say so whenever the setting is on.
-  const unavailableReason = isEnabled ? getPushUnavailableReason() : null;
-  const visibleNotice = notice ?? (unavailableReason ? { message: unavailableReason } : null);
+  const visibleNotice = notice;
+
+  const handleTest = async () => {
+    const result = await sendTestNotification();
+    if (result === 'sent') {
+      showToast('Coming in 5 seconds. Lock your phone to see it.', 4000);
+    } else if (result === 'denied') {
+      setNotice({ message: PERMISSION_DENIED_MESSAGE, showSettingsLink: true });
+    } else {
+      showToast('Notifications work in the installed app, not here.', 3500);
+    }
+    void refreshHealth();
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -145,6 +179,32 @@ export default function NotificationsScreen() {
             }
           />
         </ListSection>
+
+        {health?.supported ? (
+          <ListSection
+            header="On this phone"
+            footer={
+              health.pushWorks
+                ? 'Reminders fire from this phone, even offline. Routine results arrive from the server.'
+                : "Reminders fire from this phone, even offline. Routine results can't be pushed yet, so you get a nudge when one is due."
+            }>
+            <ListRow
+              title="Permission"
+              value={health.permission === 'granted' ? 'On' : 'Off'}
+              onPress={health.permission === 'granted' ? undefined : () => void Linking.openSettings()}
+            />
+            <ListRow title="Waiting to go off" value={String(health.scheduled)} />
+            {Platform.OS === 'android' ? (
+              <ListRow
+                title="Exact timing"
+                value={health.exactTiming ? 'On' : 'Off'}
+                subtitle={health.exactTiming ? undefined : 'Without it, a reminder can be a few minutes late.'}
+                onPress={health.exactTiming ? undefined : openExactTimingSettings}
+              />
+            ) : null}
+            <ListRow title="Send a test" action onPress={() => void handleTest()} />
+          </ListSection>
+        ) : null}
 
         {loadError ? (
           <ListSection>
@@ -197,7 +257,7 @@ export default function NotificationsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -216,4 +276,4 @@ const styles = StyleSheet.create({
   messageText: {
     flex: 1,
   },
-});
+}));

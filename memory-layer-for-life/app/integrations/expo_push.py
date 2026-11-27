@@ -73,6 +73,9 @@ class ExpoPushClient:
                 "body": message.body,
                 "data": dict(message.data),
                 "sound": "default",
+                # Heads-up on Android; the app creates this channel at launch (ADR-079).
+                "priority": "high",
+                "channelId": "routines",
             }
             for message in batch
         ]

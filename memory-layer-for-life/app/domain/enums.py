@@ -253,6 +253,10 @@ class LlmOperation(StrEnum):
     RERANK = "rerank"
     # Reading the text out of a photo or PDF.
     TRANSCRIPTION = "transcription"
+    # Reading the user's thoughts together, for "Your mind".
+    SYNTHESIS = "synthesis"
+    # One web search through Claude's own search tool, when no other provider answers.
+    WEB_SEARCH = "web_search"
 
 
 class LlmCallOrigin(StrEnum):
@@ -320,10 +324,12 @@ class EvaluationCaseOutcome(StrEnum):
 
 
 class ThreadKind(StrEnum):
-    """A user has exactly one main thread and any number of side threads."""
+    """A user has one main chat (Zoop's own messages arrive there), any number of chats they
+    start, and one chat per routine for its results (ADR-071)."""
 
     MAIN = "main"
     SIDE = "side"
+    ROUTINE = "routine"
 
 
 class ChatRole(StrEnum):
@@ -395,6 +401,53 @@ class ScheduleRunStatus(StrEnum):
     # A slot that was not run: it came due while nothing was dispatching and too much time
     # had passed when dispatching resumed, or an earlier run of the task was still going.
     SKIPPED = "skipped"
+
+
+class FollowUpStatus(StrEnum):
+    """Whether Zoop is still on something (ADR-061)."""
+
+    OPEN = "open"
+    DONE = "done"
+    DROPPED = "dropped"
+
+
+class MoveKind(StrEnum):
+    """What a card in the day's hand is (ADR-060)."""
+
+    # From the library a person checked.
+    SPARK = "spark"
+    WANDER = "wander"
+    TASTE = "taste"
+    PAUSE = "pause"
+    # From the user's own life.
+    PERSON = "person"
+    IDEA = "idea"
+    USEFUL = "useful"
+
+
+class MoveAction(StrEnum):
+    """What the user did with a card."""
+
+    PLAYED = "played"
+    SKIPPED = "skipped"
+
+
+class MoveMood(StrEnum):
+    BORED = "bored"
+    FIVE_MINUTES = "five_minutes"
+    UNWIND = "unwind"
+    CURIOUS = "curious"
+
+
+class AppActionStatus(StrEnum):
+    """An action the assistant proposed in one of the user's apps (ADR-058)."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    DECLINED = "declined"
+    EXPIRED = "expired"
 
 
 class ProposalStatus(StrEnum):
@@ -494,3 +547,18 @@ class LinkKind(StrEnum):
     GITHUB = "github"
     WEBSITE = "website"
     OTHER = "other"
+
+
+class WorkoutFeel(StrEnum):
+    """How a session felt, in the user's own word."""
+
+    STRONG = "strong"
+    OKAY = "okay"
+    ROUGH = "rough"
+
+
+class WorkoutSource(StrEnum):
+    """Where a day's training was first logged."""
+
+    APP = "app"
+    CHAT = "chat"

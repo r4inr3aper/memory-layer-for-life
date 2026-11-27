@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import (
     ColumnElement,
     Float,
+    and_,
     cast,
     delete,
     exists,
@@ -123,6 +124,62 @@ class ChatRepository(BaseRepository):
         if thread is None:  # pragma: no cover - the row exists after the insert above
             raise RuntimeError("main thread missing after insert")
         return thread
+
+    async def routine_thread(
+        self, user_id: uuid.UUID, *, scheduled_task_id: uuid.UUID, title: str, now: datetime
+    ) -> ChatThread:
+        """The routine's own chat, created on its first result (ADR-071). Its title follows
+        the routine's. Concurrent runs race on the unique index; the loser reads the row."""
+        statement = (
+            insert(ChatThread)
+            .values(
+                id=new_uuid(),
+                user_id=user_id,
+                kind=ThreadKind.ROUTINE.value,
+                title=title,
+                scheduled_task_id=scheduled_task_id,
+                created_at=now,
+                updated_at=now,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[ChatThread.scheduled_task_id],
+                index_where=text("scheduled_task_id IS NOT NULL"),
+            )
+        )
+        await self._session.execute(statement)
+        thread: ChatThread | None = await self._session.scalar(
+            select(ChatThread)
+            .where(ChatThread.user_id == user_id, ChatThread.scheduled_task_id == scheduled_task_id)
+            .with_for_update()
+        )
+        if thread is None:  # pragma: no cover - the row exists after the insert above
+            raise RuntimeError("routine thread missing after insert")
+        if thread.title != title:
+            thread.title = title
+        return thread
+
+    async def previews(
+        self, thread_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[ChatMessage, int]]:
+        """Each thread's newest message and how many it has, for the chat list."""
+        if not thread_ids:
+            return {}
+        counted = await self._session.execute(
+            select(ChatMessage.thread_id, func.count())
+            .where(ChatMessage.thread_id.in_(thread_ids))
+            .group_by(ChatMessage.thread_id)
+        )
+        counts: dict[uuid.UUID, int] = {thread_id: int(count) for thread_id, count in counted.all()}
+        latest = await self._session.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.thread_id.in_(thread_ids))
+            .distinct(ChatMessage.thread_id)
+            .order_by(ChatMessage.thread_id, ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        )
+        return {
+            message.thread_id: (message, int(counts.get(message.thread_id, 0)))
+            for message in latest
+        }
 
     async def list_threads(
         self,
@@ -317,6 +374,43 @@ class ChatRepository(BaseRepository):
             .offset(offset)
         )
         return list(reversed(list(rows))), total
+
+    async def messages_around(
+        self, thread_id: uuid.UUID, message: ChatMessage, *, before: int, after: int
+    ) -> list[ChatMessage]:
+        """``message`` with up to ``before`` messages ahead of it and ``after`` following it,
+        oldest first: a moment of a conversation, as a search result opens it."""
+        earlier = await self._session.scalars(
+            select(ChatMessage)
+            .where(
+                ChatMessage.thread_id == thread_id,
+                or_(
+                    ChatMessage.created_at < message.created_at,
+                    and_(
+                        ChatMessage.created_at == message.created_at,
+                        ChatMessage.id < message.id,
+                    ),
+                ),
+            )
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(before)
+        )
+        later = await self._session.scalars(
+            select(ChatMessage)
+            .where(
+                ChatMessage.thread_id == thread_id,
+                or_(
+                    ChatMessage.created_at > message.created_at,
+                    and_(
+                        ChatMessage.created_at == message.created_at,
+                        ChatMessage.id > message.id,
+                    ),
+                ),
+            )
+            .order_by(ChatMessage.created_at, ChatMessage.id)
+            .limit(after)
+        )
+        return [*reversed(list(earlier)), message, *later]
 
     async def search_messages(
         self, user_id: uuid.UUID, tsquery_source: str, *, limit: int

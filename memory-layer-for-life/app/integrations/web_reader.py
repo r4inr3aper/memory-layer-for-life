@@ -39,9 +39,12 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import httpcore
 import httpx
 
+from app.domain.brand import PRODUCT_NAME
 from app.integrations.document_text import read_document_text
 
-USER_AGENT: Final = "Mozilla/5.0 (compatible; MuseAssistant/1.0; reads links the user shares)"
+USER_AGENT: Final = (
+    f"Mozilla/5.0 (compatible; {PRODUCT_NAME}Assistant/1.0; reads links the user shares)"
+)
 
 MAX_URL_CHARS: Final = 2000
 MAX_REDIRECTS: Final = 5

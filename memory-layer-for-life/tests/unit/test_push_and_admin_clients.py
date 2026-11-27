@@ -52,6 +52,8 @@ async def test_messages_are_sent_in_batches_of_one_hundred_with_the_access_token
         "body": "Three stories.",
         "data": {"thread_id": "t1"},
         "sound": "default",
+        "priority": "high",
+        "channelId": "routines",
     }
     assert (receipt.sent, receipt.unregistered_tokens) == (150, ())
 

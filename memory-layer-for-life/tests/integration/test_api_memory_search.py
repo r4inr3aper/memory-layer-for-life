@@ -1,4 +1,4 @@
-"""Memory search over HTTP, and Cooper's search_memories tool in a real chat turn.
+"""Memory search over HTTP, and Zoop's search_memories tool in a real chat turn.
 
 The app's search (``POST /me/memories/search``) is the signed-in user's own store; the
 console's (``POST /memories/search``) is the operator's. Memories are made by the real
@@ -243,10 +243,10 @@ async def test_the_console_searches_only_the_operator_s_own_store(
     assert contents(mine) == [SISTER]
 
 
-# --- Cooper ----------------------------------------------------------------------------
+# --- Zoop ----------------------------------------------------------------------------
 
 
-async def test_cooper_looks_up_the_user_s_memories_and_reads_their_own_words(
+async def test_zoop_looks_up_the_user_s_memories_and_reads_their_own_words(
     assistant_api: AssistantHarness,
 ) -> None:
     principal, headers = await signed_in(assistant_api)
@@ -274,7 +274,7 @@ async def test_cooper_looks_up_the_user_s_memories_and_reads_their_own_words(
     assert f'Evidence: "{SISTER_MESSAGE}"' in result.content
 
 
-async def test_cooper_finds_nothing_in_another_user_s_memories(
+async def test_zoop_finds_nothing_in_another_user_s_memories(
     assistant_api: AssistantHarness,
 ) -> None:
     owner, _ = await signed_in(assistant_api, "Owner")

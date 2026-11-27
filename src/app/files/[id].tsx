@@ -24,7 +24,7 @@ import {
   ScreenHeader,
   useScrollY,
 } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { useAgentProfile } from '@/context/AgentProfileContext';
 import { showToast } from '@/context/ToastContext';
 import { useRequireSession } from '@/hooks/useRequireSession';
@@ -42,6 +42,8 @@ type Action = 'resume' | 'delete' | 'share';
 const PREVIEW_CHARS = 1500;
 
 export default function FileScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const hasSession = useRequireSession();
   const router = useRouter();
   const { profile } = useAgentProfile();
@@ -244,7 +246,7 @@ export default function FileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -264,4 +266,4 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginTop: 6,
   },
-});
+}));

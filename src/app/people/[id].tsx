@@ -2,7 +2,7 @@
  * Person Screen ('/people/[id]')
  *
  * A person, place, or thing from the user's memories: their name and other names, and
- * the memories that mention them. When Cooper got them wrong, the user renames them (the
+ * the memories that mention them. When Zoop got them wrong, the user renames them (the
  * old name keeps matching later messages) or merges in someone who is the same person.
  *
  * Their name is the large title; Rename and "Same person as…" are rows above the memories,
@@ -45,7 +45,7 @@ import {
   LEADING_INSET,
   MemoryRow,
 } from '@/components/memories/MemoryRow';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Typography } from '@/constants/theme';
 import { showToast } from '@/context/ToastContext';
 import { useRequireSession } from '@/hooks/useRequireSession';
@@ -58,6 +58,8 @@ import { formatRelativeTime } from '@/lib/formatTime';
 const NAME_MAX_LENGTH = 200;
 
 export default function PersonScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const hasSession = useRequireSession();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -245,6 +247,8 @@ function RenameSheet({
   onClose: () => void;
   onSave: (name: string) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const [draft, setDraft] = useState(name);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -323,6 +327,8 @@ function MergeSheet({
   onClose: () => void;
   onMerge: (other: Person) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const [others, setOthers] = useState<Person[] | null>(null);
   const [isMerging, setIsMerging] = useState(false);
 
@@ -381,7 +387,7 @@ function MergeSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -404,4 +410,4 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     color: Colors.label,
   },
-});
+}));

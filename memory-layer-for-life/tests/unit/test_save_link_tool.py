@@ -1,4 +1,4 @@
-"""Cooper's save_link tool: it saves a link only when the user's own message holds it and
+"""Zoop's save_link tool: it saves a link only when the user's own message holds it and
 names what it is, and never because of what a page or a search result said."""
 
 from datetime import UTC, datetime

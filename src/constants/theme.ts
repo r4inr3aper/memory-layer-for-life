@@ -8,14 +8,10 @@
 
 import { Platform, StyleSheet, type TextStyle, type ViewStyle } from "react-native";
 import { cubicBezier, Easing } from "react-native-reanimated";
-import { Colors } from "./colors";
+import type { Palette } from "./colors";
 
-export { Colors } from "./colors";
-
-/**
- * Valid theme keys supported by light and dark color palettes.
- */
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+/** A colour token: the same name in the light and the dark palette. */
+export type ThemeColor = keyof Palette;
 
 /**
  * Cross-platform font family mappings:
@@ -70,6 +66,27 @@ export const Typography = {
   caption1: { fontSize: 12, lineHeight: 16, fontWeight: "400", letterSpacing: tracking(0, 0.2) },
   caption2: { fontSize: 11, lineHeight: 13, fontWeight: "400", letterSpacing: tracking(0.06, 0.25) },
 } as const satisfies Record<string, TextStyle>;
+
+/** Loaded once at the root (`src/app/_layout.tsx`). Only Today and Moves use it. */
+export const DisplayFont = {
+  extraBold: "BricolageGrotesque_800ExtraBold",
+  bold: "BricolageGrotesque_700Bold",
+} as const;
+
+/**
+ * The big type on Today and Moves. A custom font carries its own weight, so these set no
+ * `fontWeight`: Android would otherwise fall back to the system font.
+ */
+export const Display = {
+  poster: { fontFamily: DisplayFont.extraBold, fontSize: 52, lineHeight: 54, letterSpacing: -1.6 },
+  hero: { fontFamily: DisplayFont.extraBold, fontSize: 34, lineHeight: 37, letterSpacing: -0.9 },
+  number: { fontFamily: DisplayFont.extraBold, fontSize: 38, lineHeight: 40, letterSpacing: -1.1 },
+  card: { fontFamily: DisplayFont.extraBold, fontSize: 28, lineHeight: 31, letterSpacing: -0.7 },
+  title: { fontFamily: DisplayFont.bold, fontSize: 18, lineHeight: 22, letterSpacing: -0.2 },
+  small: { fontFamily: DisplayFont.bold, fontSize: 15, lineHeight: 18, letterSpacing: -0.1 },
+} as const satisfies Record<string, TextStyle>;
+
+export type DisplayVariant = keyof typeof Display;
 
 export type TypographyVariant = keyof typeof Typography;
 

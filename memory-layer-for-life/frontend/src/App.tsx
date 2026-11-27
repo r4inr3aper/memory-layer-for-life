@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/layout/app-shell";
 import { matchPath, useRouteLocation } from "@/lib/router";
+import { AnalyticsPage } from "@/pages/analytics";
 import { CallsPage } from "@/pages/calls";
 import { EvaluationDetailPage } from "@/pages/evaluation-detail";
 import { EvaluationsPage } from "@/pages/evaluations";
@@ -35,6 +36,7 @@ const ROUTES: Route[] = [
   { pattern: "/pipeline", render: () => <PipelinePage runId={null} /> },
   { pattern: "/pipeline/:runId", render: ({ runId }) => <PipelinePage runId={runId} /> },
   { pattern: "/phase-1", render: () => <Phase1Page /> },
+  { pattern: "/analytics", render: () => <AnalyticsPage /> },
 ];
 
 export function App() {

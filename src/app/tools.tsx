@@ -30,7 +30,7 @@ import {
   ScreenHeader,
   useScrollY,
 } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { getErrorMessage } from '@/lib/api/client';
 import { connectTool, disconnectTool, getToolConnection, listTools } from '@/lib/api/tools';
 import { confirmAsync } from '@/lib/dialogs';
@@ -45,6 +45,8 @@ WebBrowser.maybeCompleteAuthSession();
 const PENDING_POLL_MS = 3500;
 
 export default function ToolsConnectionsScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const insets = useSafeAreaInsets();
   const { scrollY, onScroll } = useScrollY();
 
@@ -349,7 +351,7 @@ export default function ToolsConnectionsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -363,4 +365,4 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 64,
   },
-});
+}));

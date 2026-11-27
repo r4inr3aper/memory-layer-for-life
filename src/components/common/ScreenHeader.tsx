@@ -26,7 +26,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline, ScreenMargin, Typography } from '@/constants/theme';
 import { AppText } from '@/components/ui/AppText';
 import { IconButton } from '@/components/ui/IconButton';
@@ -48,11 +48,13 @@ const LARGE_TITLE_SCROLL = 44;
 
 export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
   title,
-  fallbackHref = '/(tabs)/settings',
+  fallbackHref = '/(tabs)/chat',
   right,
   scrollY,
   background = 'grouped',
 }) => {
+  const styles = useStyles();
+  const Colors = usePalette();
   const router = useRouter();
 
   const goBack = () => {
@@ -111,6 +113,7 @@ export interface LargeTitleProps {
 
 /** The large title at the top of a screen's content (see ScreenHeader). */
 export function LargeTitle({ title, subtitle }: LargeTitleProps) {
+  const styles = useStyles();
   return (
     <View style={styles.largeTitle}>
       <AppText variant="largeTitle" numberOfLines={2}>
@@ -135,7 +138,7 @@ export function useScrollY() {
   return { scrollY, onScroll };
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   header: {
     height: 52,
     flexDirection: 'row',
@@ -176,6 +179,6 @@ const styles = StyleSheet.create({
   largeSubtitle: {
     marginTop: 4,
   },
-});
+}));
 
 export default ScreenHeader;

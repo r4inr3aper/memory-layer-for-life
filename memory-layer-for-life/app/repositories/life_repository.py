@@ -262,6 +262,24 @@ class LifeRepository(BaseRepository):
         )
         return list(rows)
 
+    async def recent_thoughts(
+        self, owner_id: uuid.UUID, *, kinds: Collection[str], since: datetime, limit: int
+    ) -> list[Memory]:
+        """The owner's newest open memories of these kinds, reviewed or not."""
+        rows = await self._session.scalars(
+            select(Memory)
+            .where(
+                Memory.owner_id == owner_id,
+                Memory.status.in_([MemoryStatus.ACTIVE.value, MemoryStatus.PROPOSED.value]),
+                Memory.memory_type.in_(kinds),
+                Memory.created_at >= since,
+                Memory.closed_at.is_(None),
+            )
+            .order_by(Memory.created_at.desc(), Memory.id.desc())
+            .limit(limit)
+        )
+        return list(rows)
+
     async def recent_proposed(
         self, owner_id: uuid.UUID, *, since: datetime, limit: int
     ) -> list[Memory]:

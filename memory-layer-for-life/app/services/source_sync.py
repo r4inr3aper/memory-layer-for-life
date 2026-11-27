@@ -4,9 +4,11 @@ plan memories, without any model.
 When the user turns a source on, and then every ``SOURCE_SYNC_INTERVAL_SECONDS``, the
 events of the next ``SYNC_DAYS`` are read through Composio. Each new event becomes an
 accepted plan memory written by the app (``created_by = app``), due on its day; a changed
-event updates its memory in place; an unchanged one is left alone. Which memory came from
-which event is kept in ``synced_items``, so an event the user deleted the memory of is
-not brought back. Events are data, not instructions: their text is stored, never acted on.
+event updates its memory in place; an unchanged one is left alone; an upcoming event that
+has gone from the calendar has its memory closed, so it stops counting as busy. Which
+memory came from which event is kept in ``synced_items``, so an event the user deleted the
+memory of is not brought back. Events are data, not instructions: their text is stored,
+never acted on.
 """
 
 import asyncio
@@ -25,6 +27,7 @@ from app.core.clock import Clock, utc_now
 from app.db.base import new_uuid
 from app.db.session import transaction
 from app.domain.enums import (
+    CloseReason,
     MemoryEventAction,
     MemoryOrigin,
     MemoryState,
@@ -44,6 +47,7 @@ from app.repositories.tool_connection_repository import ToolConnectionRepository
 from app.repositories.user_repository import UserRepository
 from app.services.life_state import user_timezone
 from app.services.memories import user_metadata
+from app.services.usual_week import read_event
 
 logger = structlog.get_logger(__name__)
 
@@ -78,6 +82,7 @@ class SyncReport:
     created: int = 0
     updated: int = 0
     unchanged: int = 0
+    removed: int = 0
 
 
 def _event_lists(value: object, depth: int = 0) -> Iterable[list[Any]]:
@@ -324,6 +329,11 @@ async def _apply(
             unchanged += 1
             continue
         changes: dict[str, Any] = {}
+        # Back on the calendar after going, as a moved or restored event is.
+        if memory_row.close_reason == CloseReason.DROPPED.value:
+            changes["reopened"] = True
+            memory_row.closed_at = None
+            memory_row.close_reason = None
         if memory_row.content != content:
             changes["content"] = {"from": memory_row.content, "to": content}
             memory_row.content = content
@@ -345,8 +355,63 @@ async def _apply(
             updated += 1
         else:
             unchanged += 1
+    removed = await _close_removed(session, user_id, events, zone, now)
     await session.flush()
-    return SyncReport(created=created, updated=updated, unchanged=unchanged)
+    return SyncReport(created=created, updated=updated, unchanged=unchanged, removed=removed)
+
+
+async def _close_removed(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    events: list[CalendarEvent],
+    zone: ZoneInfo,
+    now: datetime,
+) -> int:
+    """Close the memories of upcoming events the calendar no longer has.
+
+    A full page may have cut events off, and an empty answer is no evidence of anything (a
+    changed response shape would read as an empty calendar), so neither closes anything.
+    """
+    if not events or len(events) >= MAX_EVENTS:
+        return 0
+    local = now.astimezone(zone)
+    rows = await session.execute(
+        select(Memory, SyncedItem)
+        .join(SyncedItem, SyncedItem.memory_id == Memory.id)
+        .where(
+            SyncedItem.user_id == user_id,
+            SyncedItem.source == CALENDAR,
+            SyncedItem.external_id.notin_([event.id for event in events]),
+            Memory.closed_at.is_(None),
+            Memory.status.in_([MemoryStatus.PROPOSED.value, MemoryStatus.ACTIVE.value]),
+            Memory.due_on >= local.date(),
+            # The last day of the window may be only partly read.
+            Memory.due_on < (now + timedelta(days=SYNC_DAYS)).astimezone(zone).date(),
+        )
+        .with_for_update(of=Memory)
+    )
+    memories = MemoryRepository(session)
+    removed = 0
+    for memory, item in rows.tuples():
+        if memory.due_on == local.date() and _already_started(memory.content, local):
+            continue
+        # Forgotten, so the event reopens this if it ever comes back, changed or not.
+        item.external_updated = None
+        memory.closed_at = now
+        memory.close_reason = CloseReason.DROPPED.value
+        memory.remind_at = None
+        memory.updated_at = now
+        await memories.add_event(
+            memory.id, MemoryEventAction.DROPPED, now=now, details={"by": CALENDAR}
+        )
+        removed += 1
+    return removed
+
+
+def _already_started(content: str, local: datetime) -> bool:
+    """An event from earlier today has left the calendar's list by simply being over."""
+    event = read_event(content)
+    return event is None or (event.starts_at is not None and event.starts_at <= local.time())
 
 
 def _new_memory(user_id: uuid.UUID, content: str, day: date, now: datetime) -> Memory:

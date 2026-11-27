@@ -514,7 +514,7 @@ class PipelineRunner:
                 confidence=draft.confidence,
                 sensitive=draft.metadata.get("sensitivity") == Sensitivity.SENSITIVE.value,
                 disposition=disposition,
-                own_words=_own_words(draft, by_id),
+                own_words=_own_words(draft, by_id) and not _imported(draft, by_id),
             )
             links = memory_policy.urls_in(draft.content)
             if any(_same_draft(draft, links, other) for other in saved):
@@ -712,6 +712,14 @@ def _supporting(draft: MemoryDraft) -> list[SourceDraft]:
     """The messages a draft rests on; all of the unit's when no quote could be verified."""
     supporting = [source for source in draft.sources if source.source_role is SourceRole.SUPPORTING]
     return supporting or list(draft.sources)
+
+
+def _imported(draft: MemoryDraft, messages: dict[uuid.UUID, RawMessage]) -> bool:
+    """An import is months of notes at once, so the person looks through it first."""
+    return any(
+        messages[source.raw_message_id].source == MessageSource.WHATSAPP_IMPORT.value
+        for source in _supporting(draft)
+    )
 
 
 def _own_words(draft: MemoryDraft, messages: dict[uuid.UUID, RawMessage]) -> bool:

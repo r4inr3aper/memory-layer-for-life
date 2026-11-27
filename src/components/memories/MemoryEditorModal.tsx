@@ -1,8 +1,8 @@
 /**
  * MemoryEditorModal Component
  *
- * Bottom sheet for writing a memory, correcting one, or saving one from a message Cooper
- * held back: the text, its kind, and whether it is sensitive (kept away from Cooper). The
+ * Bottom sheet for writing a memory, correcting one, or saving one from a message Zoop
+ * held back: the text, its kind, and whether it is sensitive (kept away from Zoop). The
  * caller does the saving; a failure is shown in the sheet so nothing typed is lost.
  *
  * An iOS form sheet: Cancel at the left of the title bar, the save action in bold at the
@@ -17,7 +17,7 @@ import { AppText } from '@/components/ui/AppText';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { ListRow, ListSection } from '@/components/ui/List';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Radius, Typography, continuous } from '@/constants/theme';
 import { getErrorMessage } from '@/lib/api/client';
 import { haptic } from '@/lib/haptics';
@@ -56,6 +56,8 @@ export const MemoryEditorModal: React.FC<MemoryEditorModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const styles = useStyles();
+  const Colors = usePalette();
   const [draft, setDraft] = useState<MemoryDraft>(initial);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -163,7 +165,7 @@ export const MemoryEditorModal: React.FC<MemoryEditorModalProps> = ({
         </View>
       </ListSection>
 
-      <ListSection footer="Health, feelings, or other private matters. You still see it here, but Cooper never uses it.">
+      <ListSection footer="Health, feelings, or other private matters. You still see it here, but Zoop never uses it.">
         <ListRow
           title="Sensitive"
           accessory={
@@ -179,7 +181,7 @@ export const MemoryEditorModal: React.FC<MemoryEditorModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   input: {
     ...Typography.body,
     minHeight: 112,
@@ -209,6 +211,6 @@ const styles = StyleSheet.create({
   capsuleSelected: {
     backgroundColor: Colors.tint,
   },
-});
+}));
 
 export default MemoryEditorModal;

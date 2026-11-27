@@ -1,18 +1,21 @@
 /**
  * MascotAvatar Component
  *
- * Simple 3D character mascot avatar portrait.
+ * The assistant's face: the Zoop logo, an emoji on a soft tint, or a photo from the phone.
+ * Drawn with `expo-image`, which keeps the logo in memory once decoded.
  */
 
+import { Image, type ImageStyle } from 'expo-image';
 import React from 'react';
-import { Image, StyleSheet, ImageStyle, StyleProp, Text, View } from 'react-native';
-import { Colors } from '@/constants/colors';
+import { StyleSheet, StyleProp, Text, View } from 'react-native';
+import { makeStyles } from '@/context/ThemeContext';
 import { agentIconEmoji, DEFAULT_AGENT_ICON } from '@/constants/agentIcons';
+import { Hues } from '@/constants/colors';
 
 export interface MascotAvatarProps {
   /** Avatar diameter in pixels (defaults to 54) */
   size?: number;
-  /** Avatar icon key (see `AGENT_ICONS`); 'cooper' renders the original mascot image */
+  /** Avatar icon key (see `AGENT_ICONS`); 'zoop' (and anything unknown) draws the logo */
   icon?: string;
   /** A photo from the phone; when set it replaces the icon */
   imageUri?: string | null;
@@ -26,15 +29,18 @@ export const MascotAvatar: React.FC<MascotAvatarProps> = ({
   size = 54,
   icon = DEFAULT_AGENT_ICON,
   imageUri,
-  color = Colors.primary,
+  color = Hues.blue,
   style,
 }) => {
+  const styles = useStyles();
   if (imageUri) {
     return (
       <Image
         source={{ uri: imageUri }}
         style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }, style]}
-        resizeMode="cover"
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={0}
       />
     );
   }
@@ -61,22 +67,16 @@ export const MascotAvatar: React.FC<MascotAvatarProps> = ({
 
   return (
     <Image
-      source={require('../../../assets/images/cooper_mascot.jpg')}
-      style={[
-        styles.avatar,
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-        },
-        style,
-      ]}
-      resizeMode="cover"
+      source={require('../../../assets/zoop.jpg')}
+      style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }, style]}
+      contentFit="cover"
+      cachePolicy="memory"
+      transition={0}
     />
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   avatar: {
     backgroundColor: Colors.avatarPreviewBg,
   },
@@ -89,6 +89,6 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     lineHeight: undefined,
   },
-});
+}));
 
 export default MascotAvatar;

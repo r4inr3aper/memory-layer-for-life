@@ -11,11 +11,13 @@ Read in one transaction, so the parts agree with each other.
 import uuid
 from collections import defaultdict
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, Final
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import Clock, utc_now
+from app.domain.brand import PRODUCT_NAME
 from app.domain.enums import Sensitivity
 from app.domain.errors import RecordNotFoundError
 from app.domain.principal import Principal
@@ -25,7 +27,7 @@ from app.repositories.export_repository import ExportRepository
 from app.repositories.link_repository import LinkRepository
 from app.repositories.memory_repository import MemoryRepository
 
-EXPORT_FORMAT: Final = "muse-export"
+EXPORT_FORMAT: Final = f"{PRODUCT_NAME.lower()}-export"
 EXPORT_VERSION: Final = 1
 
 Json = dict[str, Any]
@@ -51,6 +53,12 @@ class ExportService:
             messages = await data.messages(principal.id)
             schedules = await data.schedules(principal.id)
             runs = await data.schedule_runs(principal.id)
+            follow_ups = await data.follow_ups(principal.id)
+            workouts = await data.workouts(principal.id)
+            body_weights = await data.body_weights(principal.id)
+            usual_blocks = await data.usual_blocks(principal.id)
+            day_plans = await data.day_plans(principal.id)
+            usage_events = await data.analytics_events(principal.id)
             connections = await data.connections(principal.id)
             usage = await data.usage(principal.id)
             documents = DocumentRepository(session)
@@ -102,6 +110,7 @@ class ExportService:
                     "email": user.email,
                     "display_name": user.display_name,
                     "assistant_name": user.assistant_name,
+                    "persona": user.persona,
                     "assistant_subtitle": user.assistant_subtitle,
                     "notifications_enabled": user.notifications_enabled,
                     "memory_capture_enabled": user.memory_capture_enabled,
@@ -132,6 +141,68 @@ class ExportService:
                         "messages": by_thread.get(thread.id, []),
                     }
                     for thread in threads
+                ],
+                # What the app recorded of its own use (ADR-066): never content.
+                "usage_events": [
+                    {
+                        "name": item.name,
+                        "screen": item.screen,
+                        "properties": item.properties,
+                        "at": item.occurred_at.isoformat(),
+                    }
+                    for item in usage_events
+                ],
+                "workouts": [
+                    {
+                        "date": item.performed_on.isoformat(),
+                        "feel": item.feel,
+                        "note": item.note,
+                        "source": item.source,
+                        "sets": [
+                            {
+                                "exercise": entry.exercise_name,
+                                "reps": entry.reps,
+                                "weight_kg": _number(entry.weight_kg),
+                                "rpe": _number(entry.rpe),
+                                "duration_seconds": entry.duration_seconds,
+                                "distance_m": entry.distance_m,
+                            }
+                            for entry in item.sets
+                        ],
+                    }
+                    for item in workouts
+                ],
+                "usual_week": [
+                    {
+                        "label": item.label,
+                        "start": item.starts_at.isoformat(timespec="minutes"),
+                        "end": item.ends_at.isoformat(timespec="minutes"),
+                        "days": item.weekdays,
+                    }
+                    for item in usual_blocks
+                ],
+                "day_plans": [
+                    {"date": item.day.isoformat(), "blocks": item.blocks} for item in day_plans
+                ],
+                "body_weights": [
+                    {
+                        "date": item.measured_on.isoformat(),
+                        "weight_kg": float(item.weight_kg),
+                    }
+                    for item in body_weights
+                ],
+                "follow_ups": [
+                    {
+                        "id": str(item.id),
+                        "title": item.title,
+                        "waiting_for": item.waiting_for,
+                        "next_step": item.next_step,
+                        "latest": item.latest,
+                        "status": item.status,
+                        "created_at": item.created_at.isoformat(),
+                        "closed_at": item.closed_at.isoformat() if item.closed_at else None,
+                    }
+                    for item in follow_ups
                 ],
                 "schedules": [
                     {
@@ -232,6 +303,10 @@ def _memory(memory: Memory, history: list[Json]) -> Json:
         ],
         "history": history,
     }
+
+
+def _number(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
 
 
 def _time(value: datetime | date | time | None) -> str | None:

@@ -7,7 +7,7 @@
  * - `SuggestionCard`: two memories that look like duplicates (merge them) or like they
  *   conflict (keep the newer one). Either way the user can keep both, and the pair is not
  *   suggested again.
- * - `HeldBackCard`: a message Cooper would not turn into a memory on its own. The user can
+ * - `HeldBackCard`: a message Zoop would not turn into a memory on its own. The user can
  *   save a memory from it, open the chat it came from, or dismiss it.
  *
  * Keeping taps a success haptic and discarding a light one, with the press that shows the
@@ -19,9 +19,9 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
 import { AlertCircleIcon, Copy01Icon, PauseIcon } from '@hugeicons/core-free-icons';
 import { AppText, Button, Card, PressableScale } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Radius, continuous } from '@/constants/theme';
-import type { HeldBack, MemoryItem, MemorySuggestion } from '@/lib/api/types';
+import type { FailedMemorySave, HeldBack, MemoryItem, MemorySuggestion } from '@/lib/api/types';
 import { formatRelativeTime } from '@/lib/formatTime';
 import { heldBackReasonText, memoryTypeLabel, suggestionText } from '@/lib/memories';
 
@@ -38,6 +38,8 @@ export function SuggestionCard({
   onChoose: (choice: SuggestionChoice) => void;
   onOpen: (memory: MemoryItem) => void;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const isDuplicate = suggestion.kind === 'duplicate';
   return (
     <Card>
@@ -80,6 +82,7 @@ export function SuggestionCard({
 }
 
 function Kicker({ icon, color, label }: { icon: IconSvgElement; color: string; label: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.kicker}>
       <HugeiconsIcon icon={icon} size={15} color={color} strokeWidth={2} />
@@ -99,6 +102,7 @@ function PairMemory({
   memory: MemoryItem;
   onPress: (memory: MemoryItem) => void;
 }) {
+  const styles = useStyles();
   return (
     <PressableScale
       onPress={() => onPress(memory)}
@@ -109,7 +113,7 @@ function PairMemory({
       <AppText variant="footnote" color="secondary">
         {label} · {memoryTypeLabel(memory.memory_type)} · {formatRelativeTime(memory.created_at)}
       </AppText>
-      <AppText variant="body">{memory.content}</AppText>
+      <AppText variant="body">{memory.display_text ?? memory.content}</AppText>
     </PressableScale>
   );
 }
@@ -127,6 +131,8 @@ export function HeldBackCard({
   onDismiss: () => void;
   onOpenChat: ((threadId: string) => void) | null;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const threadId = heldBack.messages.find((message) => message.thread_id)?.thread_id ?? null;
   return (
     <Card>
@@ -169,7 +175,7 @@ export function HeldBackCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   kicker: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -218,5 +224,48 @@ const styles = StyleSheet.create({
     gap: 8,
     minHeight: 32,
     marginTop: 14,
+  },
+}));
+
+/** A conversation that could not be saved as memories. Nothing is lost: it can run again. */
+export function FailedSaveCard({
+  failed,
+  busy,
+  onRetry,
+}: {
+  failed: FailedMemorySave;
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  const preview = failed.messages[0]?.content;
+  return (
+    <Card style={failedStyles.card}>
+      <AppText variant="subheadline" weight="600">
+        {"This couldn't be saved"}
+      </AppText>
+      {preview ? (
+        <AppText variant="footnote" color="secondary" numberOfLines={3}>
+          {preview}
+        </AppText>
+      ) : null}
+      <Button
+        title="Try again"
+        variant="tinted"
+        size="small"
+        loading={busy}
+        onPress={onRetry}
+        containerStyle={failedStyles.action}
+      />
+    </Card>
+  );
+}
+
+const failedStyles = StyleSheet.create({
+  card: {
+    gap: 4,
+  },
+  action: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
   },
 });

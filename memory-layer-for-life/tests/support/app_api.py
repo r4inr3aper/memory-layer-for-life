@@ -20,9 +20,12 @@ async def stream(
     *,
     timezone: str = "UTC",
     attachments: list[dict[str, str]] | None = None,
+    skill: str | None = None,
 ) -> list[dict[str, Any]]:
     """Send a message and return the reply stream's events."""
     body: dict[str, object] = {"content": content, "timezone": timezone}
+    if skill is not None:
+        body["skill"] = skill
     if attachments is not None:
         body["attachments"] = attachments
     response = await harness.client.post(
@@ -37,6 +40,18 @@ async def main_thread(harness: "AssistantHarness", headers: dict[str, str]) -> s
     response = await harness.client.post(f"{API}/threads/main", headers=headers)
     assert response.status_code == 200, response.text
     return str(response.json()["id"])
+
+
+async def routine_thread(
+    harness: "AssistantHarness", headers: dict[str, str], schedule_id: str
+) -> str:
+    """The id of the chat a routine posts its results into (ADR-071)."""
+    response = await harness.client.get(f"{API}/threads?kind=routine", headers=headers)
+    assert response.status_code == 200, response.text
+    [thread] = [
+        item for item in response.json()["items"] if item["scheduled_task_id"] == schedule_id
+    ]
+    return str(thread["id"])
 
 
 async def run_now(

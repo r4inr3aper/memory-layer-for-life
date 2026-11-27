@@ -1,0 +1,403 @@
+# Moves: small things that add something to a day (ADR-060).
+#
+# This file is reviewed like code, and read at startup: a broken entry stops the deploy.
+# Nothing here comes from a model. A random fact a model made up is worse than none, so
+# every spark is checked by a person before it ships. If a fact is disputed, or could go
+# out of date, leave it out.
+#
+# Keep the voice: dry, curious, unhurried. Written for someone with taste and little time.
+# Nothing about money, productivity, or self-improvement. A move should feel like a small
+# gift, never homework.
+#
+# title: at most 90 characters, the big line on the card.
+# detail: at most 140 characters, the line under it.
+# moods: which button finds it: bored, five_minutes, unwind, curious.
+# prompt: what the chat opens with, when Zoop can help.
+# seconds: pause only, how long the quiet screen runs.
+
+spark:
+  - id: oxford-aztecs
+    title: Oxford University is older than the Aztec Empire.
+    detail: Teaching began at Oxford by 1096. Tenochtitlan was founded in 1325.
+    moods: [curious, bored]
+  - id: cleopatra-moon
+    title: Cleopatra lived closer to the Moon landing than to the building of the Great Pyramid.
+    detail: The pyramid was already about 2,500 years old when she was born.
+    moods: [curious, bored]
+  - id: sharks-trees
+    title: Sharks are older than trees.
+    detail: Sharks go back about 450 million years. Trees, about 385 million.
+    moods: [curious, bored]
+  - id: banana-berry
+    title: Bananas are berries. Strawberries are not.
+    detail: Botany and fruit bowls have never agreed.
+    moods: [curious, bored]
+  - id: venus-day
+    title: A day on Venus is longer than its year.
+    detail: It takes 243 Earth days to spin once, and 225 to circle the Sun.
+    moods: [curious]
+  - id: octopus-hearts
+    title: Octopuses have three hearts, and one stops when they swim.
+    detail: Which is why they would rather crawl.
+    moods: [curious, bored]
+  - id: nintendo-cards
+    title: Nintendo was founded in 1889, to make playing cards.
+    detail: Hand-painted hanafuda cards, in Kyoto.
+    moods: [curious, bored]
+  - id: shortest-war
+    title: The shortest war on record lasted about 38 minutes.
+    detail: Britain and Zanzibar, 27 August 1896.
+    moods: [curious, bored]
+  - id: scotland-unicorn
+    title: The national animal of Scotland is the unicorn.
+    detail: It has been on Scottish royal arms since the 1100s.
+    moods: [bored]
+  - id: chess-atoms
+    title: There are more possible chess games than atoms in the observable universe.
+    detail: Claude Shannon put it near 10^120 games, against about 10^80 atoms.
+    moods: [curious]
+  - id: butterfly-feet
+    title: Butterflies taste with their feet.
+    detail: They land on a leaf to find out if it is worth their time.
+    moods: [bored]
+  - id: moksha-patam
+    title: Snakes and Ladders began in India as a lesson in morality.
+    detail: Moksha Patam had ladders for virtues and snakes for vices.
+    moods: [curious]
+  - id: shampoo-word
+    title: The word shampoo comes from the Hindi champo, to press or knead.
+    detail: It reached England in the 1800s as a head massage.
+    moods: [curious]
+  - id: flamingo-flamboyance
+    title: A group of flamingos is called a flamboyance.
+    detail: Some words are simply doing their job.
+    moods: [bored]
+  - id: honey-keeps
+    title: Sealed honey can stay edible for thousands of years.
+    detail: Low water and high acidity leave nothing much alive in it.
+    moods: [curious]
+  - id: eiffel-summer
+    title: The Eiffel Tower is taller in summer.
+    detail: Its iron expands in the heat and adds more than ten centimetres at the top.
+    moods: [curious, bored]
+  - id: sunlight-minutes
+    title: The Sun you see is eight minutes old.
+    detail: That is how long its light takes to reach you.
+    moods: [curious, unwind]
+  - id: fax-telephone
+    title: The fax machine was patented before the telephone.
+    detail: Alexander Bain in 1843. Bell's telephone came in 1876.
+    moods: [curious, bored]
+  - id: vikings-america
+    title: Vikings were in North America about 470 years before Columbus.
+    detail: Wood cut at L'Anse aux Meadows in Newfoundland dates to the year 1021.
+    moods: [curious]
+  - id: crows-faces
+    title: Crows remember human faces, and hold a grudge.
+    detail: In one study they scolded a mask they had learned to fear for years afterwards.
+    moods: [curious, bored]
+  - id: neutron-teaspoon
+    title: A teaspoon of neutron star would weigh about a billion tonnes.
+    detail: Space is mostly empty, and then occasionally it is not.
+    moods: [curious]
+  - id: pringles-can
+    title: The man who designed the Pringles can is buried in one.
+    detail: Fredric Baur's family honoured his wishes in 2008, in part.
+    moods: [bored]
+  - id: mauna-kea
+    title: Measured from its base, the tallest mountain on Earth is in Hawaii.
+    detail: Mauna Kea rises over 10,000 metres, most of it under the sea.
+    moods: [curious]
+  - id: france-time-zones
+    title: France has more time zones than any other country.
+    detail: Twelve, thanks to its territories overseas.
+    moods: [curious, bored]
+  - id: green-sahara
+    title: The Sahara was green about 6,000 years ago.
+    detail: There were lakes, grasslands, and people who painted swimmers on the rocks.
+    moods: [curious]
+  - id: antarctica-desert
+    title: The largest desert in the world is Antarctica.
+    detail: A desert is about how little falls from the sky, not how hot it gets.
+    moods: [curious]
+  - id: cashew-outside
+    title: A cashew grows on the outside of its fruit.
+    detail: One seed, hanging from the bottom of the cashew apple.
+    moods: [bored]
+  - id: vanilla-orchid
+    title: Vanilla comes from an orchid.
+    detail: Outside its native Mexico, each flower is usually pollinated by hand.
+    moods: [curious]
+  - id: saffron-flowers
+    title: One gram of saffron takes about 150 crocus flowers.
+    detail: Each gives three threads, picked by hand.
+    moods: [curious]
+  - id: water-sound
+    title: Sound travels over four times faster in water than in air.
+    detail: Which is why you can't tell where a sound comes from underwater.
+    moods: [curious]
+  - id: tittle
+    title: The dot over a lowercase i is called a tittle.
+    detail: You have written millions of them.
+    moods: [bored]
+  - id: robot-word
+    title: The word robot comes from a Czech word for forced labour.
+    detail: Karel Capek's play R.U.R. introduced it in 1920.
+    moods: [curious]
+  - id: mozart-twinkle
+    title: Mozart wrote twelve variations on the tune of Twinkle, Twinkle.
+    detail: The French song was called Ah! vous dirai-je, Maman.
+    moods: [curious, unwind]
+  - id: koala-prints
+    title: Koalas have fingerprints almost identical to ours.
+    detail: Close enough to confuse under a microscope.
+    moods: [bored]
+  - id: lightning-sun
+    title: A bolt of lightning is about five times hotter than the surface of the Sun.
+    detail: For a few microseconds, around 30,000 degrees.
+    moods: [curious]
+  - id: moon-drift
+    title: The Moon moves about 3.8 centimetres further from us every year.
+    detail: Roughly the speed your fingernails grow.
+    moods: [curious, unwind]
+  - id: brahmagupta-zero
+    title: The rules for zero were first written down in India, in the year 628.
+    detail: Brahmagupta treated nothing as a number, which changed everything.
+    moods: [curious]
+  - id: ada-lovelace
+    title: The first published computer program was written in 1843.
+    detail: By Ada Lovelace, for a machine that was never built.
+    moods: [curious]
+  - id: alaska-east-west
+    title: Alaska is the northernmost, westernmost, and easternmost US state.
+    detail: The Aleutian Islands cross the 180th meridian.
+    moods: [bored]
+  - id: pacific-moon
+    title: At its widest, the Pacific is about five times wider than the Moon.
+    detail: You could lose it entirely and still have room.
+    moods: [curious, unwind]
+  - id: planets-gap
+    title: All the other planets would fit between the Earth and the Moon.
+    detail: With a little room to spare, on average.
+    moods: [curious]
+  - id: photon-journey
+    title: Light can take thousands of years to escape the Sun, then eight minutes to reach you.
+    detail: Most of its journey happens before it ever leaves.
+    moods: [curious, unwind]
+  - id: gentoo-pebbles
+    title: Gentoo penguins court each other with pebbles.
+    detail: The good ones are worth stealing, and they do.
+    moods: [bored, unwind]
+  - id: otters-hands
+    title: Sea otters sometimes hold paws while they sleep.
+    detail: So they don't drift apart.
+    moods: [unwind]
+
+wander:
+  - id: long-way-home
+    title: Take the long way home.
+    detail: One street you have never walked. No map.
+    moods: [bored]
+  - id: unpronounceable
+    title: Order the thing you can't pronounce.
+    detail: Point if you have to.
+    moods: [bored]
+  - id: strange-fruit
+    title: Buy the strangest fruit at the market.
+    detail: Then work out how to eat it.
+    moods: [bored]
+    prompt: I bought an unusual fruit and want to work out how to eat it. Ask me what it looks like.
+  - id: new-seat
+    title: Sit somewhere you have never sat in your own home.
+    detail: The floor counts. The light is different there.
+    moods: [bored, five_minutes]
+  - id: phone-other-room
+    title: Leave your phone in another room for an hour.
+    detail: It will still be there. So will everything else.
+    moods: [unwind]
+  - id: real-postcard
+    title: Send someone an actual postcard.
+    detail: Nobody has ever been disappointed by one.
+    moods: [bored]
+    prompt: Help me write a short postcard to someone. Ask me who it's for, then keep it under 40 words.
+  - id: no-headphones
+    title: Walk without headphones until something makes you smile.
+    detail: It usually takes less time than you'd think.
+    moods: [unwind, bored]
+  - id: bookshop-cover
+    title: Buy a book for its cover.
+    detail: Everyone says not to, which is half the fun.
+    moods: [bored]
+  - id: lunch-outside
+    title: Eat lunch outside, even if outside is a balcony.
+    detail: Weather is free entertainment.
+    moods: [five_minutes]
+  - id: friend-song
+    title: Ask an old friend what song they have on repeat.
+    detail: You will learn more than from asking how they are.
+    moods: [five_minutes]
+    prompt: Help me write a short, casual message asking an old friend what song they have on repeat lately.
+  - id: oldest-building
+    title: Find the oldest building within ten minutes of you.
+    detail: Then stand in front of it for a minute.
+    moods: [bored, curious]
+    prompt: Help me find the oldest building near where I am. Ask me where I am if you don't know.
+  - id: walked-past-cafe
+    title: Try the cafe you have walked past a hundred times.
+    detail: It has been waiting.
+    moods: [bored]
+  - id: unknown-cuisine
+    title: Cook something from a country you've never been to.
+    detail: Dinner is the cheapest flight there is.
+    moods: [bored]
+    prompt: Suggest one simple dish from a country I've probably never been to, with a short recipe.
+  - id: film-no-reviews
+    title: See a film without reading a single review.
+    detail: Remember when films could surprise you?
+    moods: [unwind]
+  - id: before-the-sun
+    title: Get up before the sun once this week.
+    detail: The world at that hour is a different place.
+    moods: [curious]
+  - id: unplanned-tuesday
+    title: Plan an unplanned Tuesday.
+    detail: Three things you'd do with a free one. Then do one.
+    moods: [five_minutes]
+    prompt: Help me imagine a completely free Tuesday. Ask me one question, then suggest three things I'd actually enjoy.
+  - id: ordinary-as-art
+    title: Photograph something ordinary as if it were art.
+    detail: A shadow, a stair, a coffee ring.
+    moods: [five_minutes, bored]
+  - id: different-route
+    title: Change your usual route. Just once.
+    detail: A habit is a very quiet kind of blindness.
+    moods: [five_minutes]
+  - id: small-yes
+    title: Say yes to the next small invitation.
+    detail: Most good stories start with something you nearly skipped.
+    moods: [bored]
+  - id: thank-you-new
+    title: Learn to say thank you in a language you've never spoken.
+    detail: Then find someone to say it to.
+    moods: [five_minutes, curious]
+    prompt: Teach me to say thank you in a language I probably haven't tried, and tell me something lovely about the word.
+
+taste:
+  - id: whole-album
+    title: Listen to one whole album, no skipping.
+    detail: The way the people who made it hoped you would.
+    moods: [unwind]
+    prompt: Suggest one great album I may not have heard. Ask me what I've liked lately first.
+  - id: poem-aloud
+    title: Read one poem out loud.
+    detail: The Summer Day by Mary Oliver is a good place to start.
+    moods: [unwind, five_minutes]
+  - id: sunset-on-purpose
+    title: Watch the sunset on purpose.
+    detail: It has been on every day and you keep missing it.
+    moods: [unwind]
+  - id: slow-coffee
+    title: Make your coffee slowly.
+    detail: No phone until the first sip.
+    moods: [five_minutes, unwind]
+  - id: song-at-sixteen
+    title: Play a song from the year you turned sixteen.
+    detail: You will know every word, somehow.
+    moods: [five_minutes, unwind]
+  - id: weekday-candle
+    title: Light a candle at dinner on an ordinary weekday.
+    detail: The best occasion is no occasion.
+    moods: [unwind]
+  - id: word-petrichor
+    title: A word for this week. Petrichor.
+    detail: The smell of rain on dry earth.
+    moods: [curious, five_minutes]
+  - id: word-apricity
+    title: A word for this week. Apricity.
+    detail: The warmth of the sun in winter.
+    moods: [curious, five_minutes]
+  - id: word-kintsugi
+    title: A word for this week. Kintsugi.
+    detail: The Japanese art of mending broken pottery with gold.
+    moods: [curious, unwind]
+  - id: word-hygge
+    title: A word for this week. Hygge.
+    detail: The Danish sense of being cosy and content with the people around you.
+    moods: [unwind]
+  - id: old-film
+    title: Watch the first ten minutes of a film from the 1950s.
+    detail: See if it keeps you.
+    moods: [unwind, bored]
+    prompt: Recommend one film from the 1950s that still holds up, and tell me why in two lines.
+  - id: flowers-no-reason
+    title: Buy flowers, for no one's birthday.
+    detail: Yours counts as a reason too.
+    moods: [bored]
+  - id: draw-badly
+    title: Draw your morning, badly.
+    detail: Nobody is grading this.
+    moods: [five_minutes]
+  - id: call-dont-text
+    title: Call someone you would normally text.
+    detail: It takes less time, and they'll remember it.
+    moods: [five_minutes]
+  - id: note-to-future
+    title: Write one line to yourself, a year from now.
+    detail: Zoop will keep it, and bring it back.
+    moods: [five_minutes, unwind]
+    prompt: "Remember this, and remind me of it one year from today: "
+  - id: tea-ritual
+    title: Make tea, and do nothing else while you drink it.
+    detail: Harder than it sounds.
+    moods: [unwind, five_minutes]
+  - id: reread-favourite
+    title: Reread the first page of your favourite book.
+    detail: It will have changed. Or you will have.
+    moods: [unwind]
+
+pause:
+  - id: minute-of-nothing
+    title: One minute of nothing.
+    detail: Nothing needs you right now.
+    seconds: 60
+    moods: [unwind, five_minutes]
+  - id: far-away
+    title: Look at something far away.
+    detail: Twenty seconds. Your eyes will thank you.
+    seconds: 20
+    moods: [five_minutes]
+  - id: unclench
+    title: Unclench your jaw.
+    detail: Drop your shoulders too. There.
+    seconds: 30
+    moods: [unwind, five_minutes]
+  - id: box-breathing
+    title: Breathe in fours.
+    detail: In for four, hold for four, out for four, hold for four.
+    seconds: 120
+    moods: [unwind]
+  - id: step-outside
+    title: Step outside for two minutes.
+    detail: Whatever the weather is doing, go and look at it.
+    seconds: 120
+    moods: [five_minutes, unwind]
+  - id: five-things
+    title: Name five things you can see.
+    detail: Slowly. It works better than it sounds.
+    seconds: 60
+    moods: [unwind]
+  - id: slow-water
+    title: Drink a glass of water, slowly.
+    detail: A small kindness to the person you're stuck with.
+    seconds: 45
+    moods: [five_minutes]
+  - id: farthest-sound
+    title: Close your eyes. Find the farthest sound you can hear.
+    detail: Stay with it for a minute.
+    seconds: 60
+    moods: [unwind]
+  - id: stretch-up
+    title: Stand up and reach for the ceiling.
+    detail: Your back has been waiting for this.
+    seconds: 30
+    moods: [five_minutes]

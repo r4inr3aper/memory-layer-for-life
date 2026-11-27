@@ -152,8 +152,17 @@ class AnthropicAssistantModel:
         # with the tool definitions that precede them. The per-request context is not.
         system: list[TextBlockParam] = [
             {"type": "text", "text": request.instructions, "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": request.context},
         ]
+        # A skill is the same on every step and for every user, so it gets its own breakpoint.
+        if request.skill_instructions:
+            system.append(
+                {
+                    "type": "text",
+                    "text": request.skill_instructions,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            )
+        system.append({"type": "text", "text": request.context})
         async with self._observer.observe(spec) as call:
             try:
                 async with self._client.messages.stream(
@@ -181,7 +190,8 @@ class AnthropicAssistantModel:
                 raise AssistantRefusedError("The model declined to answer this request.")
             if message.stop_reason == _CONTEXT_EXHAUSTED:
                 raise AssistantTruncatedError(
-                    "This conversation is too long for the model. Start a new side chat."
+                    "That was too much to read at once. Send a shorter message, or attach long "
+                    "text as a file."
                 )
             tool_uses = tuple(
                 ToolUse(

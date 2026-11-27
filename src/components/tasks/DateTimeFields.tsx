@@ -29,7 +29,7 @@ import {
 import { AppText } from '@/components/ui/AppText';
 import { ListRow } from '@/components/ui/List';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Radius, Typography, continuous } from '@/constants/theme';
 import { formatClockTime, formatDate } from '@/lib/formatSchedule';
 import { haptic } from '@/lib/haptics';
@@ -110,6 +110,7 @@ export function TimeField({ value, onChange, hasError, accessibilityLabel, label
 }
 
 export function DateField({ value, onChange, hasError, accessibilityLabel, label }: FieldProps) {
+  const Colors = usePalette();
   const [isOpen, setIsOpen] = useState(false);
   const current = localDateTime(value, '12:00') ?? new Date();
   const today = new Date();
@@ -189,6 +190,7 @@ function FieldShell({
   /** The iOS picker, shown under the field while it is open. */
   children: React.ReactNode;
 }) {
+  const styles = useStyles();
   if (label) {
     return (
       <View>
@@ -240,6 +242,7 @@ function WebField({
   hasError?: boolean;
   accessibilityLabel: string;
 }) {
+  const styles = useStyles();
   if (!label) {
     return <WebInput {...input} style={[styles.compact, styles.compactInput]} />;
   }
@@ -273,6 +276,8 @@ function WebInput({
   accessibilityLabel: string;
   style?: StyleProp<TextStyle>;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const [draft, setDraft] = useState(value);
   return (
     <TextInput
@@ -294,6 +299,8 @@ function WebInput({
 
 /** A borderless text field filling a white cell of an inset-grouped list. */
 export function FieldTextInput({ style, multiline, ...props }: TextInputProps) {
+  const styles = useStyles();
+  const Colors = usePalette();
   return (
     <TextInput
       placeholderTextColor={Colors.placeholder}
@@ -327,6 +334,7 @@ export function ChoiceChip({
   style?: StyleProp<ViewStyle>;
   containerStyle?: StyleProp<ViewStyle>;
 }) {
+  const styles = useStyles();
   return (
     <PressableScale
       onPress={() => {
@@ -349,7 +357,7 @@ export function ChoiceChip({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   rowPicker: {
     alignItems: 'center',
     paddingHorizontal: 8,
@@ -418,4 +426,4 @@ const styles = StyleSheet.create({
   chipSelected: {
     backgroundColor: Colors.tintFill,
   },
-});
+}));

@@ -125,6 +125,13 @@ export function saveHeldBack(runId: string, body: CreateMemoryBody): Promise<Mem
   });
 }
 
+/** Queues a conversation that could not be saved, to try again. */
+export function retryFailedSave(runId: string): Promise<void> {
+  return apiRequest<void>(`/me/memories/failed/${encodeURIComponent(runId)}/retry`, {
+    method: 'POST',
+  });
+}
+
 export function dismissHeldBack(runId: string): Promise<void> {
   return apiRequest<void>(`/me/memories/held-back/${encodeURIComponent(runId)}/dismiss`, {
     method: 'POST',
@@ -157,5 +164,13 @@ export function mergePeople(personId: string, otherId: string): Promise<PersonDe
   return apiRequest<PersonDetail>(`/me/people/${encodeURIComponent(personId)}/merge`, {
     method: 'POST',
     body: { other_person_id: otherId },
+  });
+}
+
+/** Sets aside up to 100 memories waiting for review. They are never used again. */
+export function removeMemories(ids: string[]): Promise<{ accepted: number }> {
+  return apiRequest<{ accepted: number }>('/me/memories/review/remove', {
+    method: 'POST',
+    body: { memory_ids: ids },
   });
 }

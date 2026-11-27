@@ -88,7 +88,9 @@ TextSink = Callable[[str], Awaitable[None]]
 @dataclass(frozen=True, slots=True)
 class StepRequest:
     """``instructions`` are identical across requests and cached by the provider.
-    ``context`` changes per request, for example the current time.
+    ``context`` changes per request, for example the current time. ``skill_instructions``
+    is the playbook of the skill in force, or empty; it sits between them, so a skill turn
+    keeps the shared cache and adds its own.
     """
 
     instructions: str
@@ -98,6 +100,7 @@ class StepRequest:
     operation: LlmOperation
     call_context: LlmCallContext
     prompt_version: str | None = None
+    skill_instructions: str = ""
 
 
 class AssistantModel(Protocol):

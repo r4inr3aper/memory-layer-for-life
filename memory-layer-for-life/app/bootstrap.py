@@ -15,6 +15,7 @@ from app.core.clock import Clock, utc_now
 from app.core.config import PROJECT_ROOT, Settings
 from app.db.session import create_engine, create_session_factory
 from app.domain.run_state import RetryPolicy
+from app.domain.skills import SkillCatalog
 from app.domain.versions import PipelineFingerprint
 from app.integrations.anthropic_calls import AnthropicCallObserver
 from app.integrations.anthropic_client import AnthropicClientManager
@@ -22,6 +23,8 @@ from app.integrations.anthropic_ping import AnthropicConnectionCheck
 from app.integrations.assistant.anthropic_model import AnthropicAssistantModel
 from app.integrations.assistant.base import AssistantModel
 from app.integrations.browserbase import BrowserbaseClient
+from app.integrations.channel_writer import AnthropicChannelWriter, ChannelWriter
+from app.integrations.claude_search import ClaudeSearchProvider
 from app.integrations.composio import ComposioClient
 from app.integrations.document_reader import AnthropicDocumentReader, DocumentReader
 from app.integrations.embeddings.base import Embedder, Reranker
@@ -34,6 +37,7 @@ from app.integrations.extraction.factory import (
     FixedExtractorFactory,
     configured_extractor_descriptor,
 )
+from app.integrations.mind_reader import AnthropicMindReader, MindReader
 from app.integrations.supabase_admin import SupabaseAdminClient
 from app.integrations.supabase_auth import (
     SupabaseTokenVerifier,
@@ -48,10 +52,16 @@ from app.integrations.web_search import (
     WebSearch,
     WikipediaProvider,
 )
-from app.services.account import AccountService
+from app.services.access import AccessList
+from app.services.account import AccountService, StartOverService
+from app.services.analytics import AnalyticsService
+from app.services.app_actions import AppActionService
+from app.services.approved_actions import ApprovedActions
+from app.services.assistant.skill_catalog import load_skill_catalog
 from app.services.assistant.tools import AssistantToolbox
 from app.services.attachments import AppAttachments
 from app.services.background import BackgroundWork
+from app.services.channels import ChannelService
 from app.services.chat import ChatService
 from app.services.chat_turns import ChatTurnService, TurnLimits
 from app.services.diagnostics import DiagnosticsService, ProviderCheck
@@ -59,6 +69,9 @@ from app.services.documents import DocumentService
 from app.services.evaluations import EvaluationService
 from app.services.export import ExportService
 from app.services.file_capture import FileCapture
+from app.services.follow_up_runs import FollowUpDispatcher
+from app.services.follow_ups import FollowUpService
+from app.services.gym import GymService
 from app.services.imports import ImportService
 from app.services.ingestion import IngestionLimits, IngestionService
 from app.services.insights import InsightService
@@ -68,7 +81,10 @@ from app.services.llm_call_log import LlmCallLog
 from app.services.memories import MemoryService
 from app.services.memory_capture import ChatTitleHook, MemoryCapture
 from app.services.memory_review import MemoryReviewService
+from app.services.mind import MindService
+from app.services.moves import MovesService, load_move_library
 from app.services.notifications import PushService
+from app.services.owner import OwnerService
 from app.services.pacing import BackgroundPacer
 from app.services.people import PeopleService
 from app.services.playground import PlaygroundLimits, PlaygroundService
@@ -81,10 +97,12 @@ from app.services.retrieval.indexer import MemoryIndexer
 from app.services.schedule_runs import ScheduleDispatcher, ScheduleRunner
 from app.services.schedules import ScheduleService
 from app.services.source_sync import SourceSyncService
+from app.services.story import StoryService
 from app.services.today import TodayService
 from app.services.tool_connections import ToolConnectionService
 from app.services.usage import UsageService
 from app.services.users import UserService
+from app.services.usual_week import UsualWeekService
 from evaluation.judge import AnthropicJudgeFactory, FixedJudgeFactory, Judge, JudgeFactory
 
 
@@ -110,12 +128,16 @@ class AppContainer:
     token_verifier: TokenVerifier | None
     user_service: UserService
     chat_service: ChatService
+    app_action_service: AppActionService
     chat_turn_service: ChatTurnService
+    skill_catalog: SkillCatalog
+    clock: Clock
     schedule_service: ScheduleService
     schedule_dispatcher: ScheduleDispatcher
     tool_connection_service: ToolConnectionService
     usage_service: UsageService
     account_service: AccountService
+    start_over_service: StartOverService
     push_service: PushService
     retrieval_engine: RetrievalEngine
     # None without an embedding provider: there is nothing to index then.
@@ -128,7 +150,20 @@ class AppContainer:
     # Life state, reminders, and the daily brief.
     life_state_service: LifeStateService
     proactive_dispatcher: ProactiveDispatcher
+    # On it: what Zoop stays on (ADR-061).
+    follow_up_service: FollowUpService
+    follow_up_dispatcher: FollowUpDispatcher
     insight_service: InsightService
+    # The day's hand (ADR-060).
+    moves_service: MovesService
+    mind_service: MindService
+    analytics_service: AnalyticsService
+    channel_service: ChannelService
+    gym_service: GymService
+    access_list: AccessList
+    owner_service: OwnerService
+    story_service: StoryService
+    usual_week_service: UsualWeekService
     # The Feed's cards (ADR-048).
     today_service: TodayService
     # Chats read for memories once quiet, by the pipeline loop (ADR-048).
@@ -183,6 +218,8 @@ def build_container(
     embedder: Embedder | None = None,
     reranker: Reranker | None = None,
     document_reader: DocumentReader | None = None,
+    mind_reader: MindReader | None = None,
+    channel_writer: ChannelWriter | None = None,
     clock: Clock = utc_now,
 ) -> AppContainer:
     """Build every shared component. No network call is made here.
@@ -232,7 +269,19 @@ def build_container(
         if settings.URL_READER_ENABLED
         else None
     )
-    web_search = _web_search(settings, http) if settings.WEB_SEARCH_ENABLED else None
+    web_search = (
+        _web_search(
+            settings,
+            http,
+            claude=ClaudeSearchProvider(
+                anthropic_manager.client, model=settings.assistant_model, observer=observer
+            )
+            if anthropic_manager.client is not None
+            else None,
+        )
+        if settings.WEB_SEARCH_ENABLED
+        else None
+    )
     if token_verifier is None:
         token_verifier = _supabase_verifier(settings, http)
     if composio is None and settings.COMPOSIO_API_KEY is not None:
@@ -302,6 +351,14 @@ def build_container(
         document_reader = AnthropicDocumentReader(
             anthropic_manager.client, model=settings.assistant_model, observer=observer
         )
+    if channel_writer is None and anthropic_manager.client is not None:
+        channel_writer = AnthropicChannelWriter(
+            anthropic_manager.client, model=settings.assistant_model, observer=observer
+        )
+    if mind_reader is None and anthropic_manager.client is not None:
+        mind_reader = AnthropicMindReader(
+            anthropic_manager.client, model=settings.assistant_model, observer=observer
+        )
     # Files the user uploads for the assistant to read (ADR-049).
     document_service = DocumentService(
         session_factory,
@@ -316,8 +373,31 @@ def build_container(
     )
     # The user's kept files, attached where the assistant refers to them (ADR-050).
     attachments = AppAttachments(document_service, composio) if composio is not None else None
+    approved_actions = ApprovedActions(composio, tool_connection_service, attachments)
+    move_library = load_move_library()
+    insight_service = InsightService(
+        session_factory, default_timezone=settings.DEFAULT_TIMEZONE, clock=clock
+    )
+    today_service = TodayService(
+        session_factory, default_timezone=settings.DEFAULT_TIMEZONE, clock=clock
+    )
     link_service = LinkService(session_factory, clock=clock)
+    skill_catalog = load_skill_catalog()
+    follow_up_service = FollowUpService(
+        session_factory, default_timezone=settings.DEFAULT_TIMEZONE, clock=clock
+    )
+    analytics_service = AnalyticsService(session_factory, clock=clock)
+    usual_week_service = UsualWeekService(
+        session_factory, default_timezone=settings.DEFAULT_TIMEZONE, clock=clock
+    )
+    gym_service = GymService(
+        session_factory, default_timezone=settings.DEFAULT_TIMEZONE, clock=clock
+    )
     toolbox = AssistantToolbox(
+        skills=skill_catalog,
+        follow_ups=follow_up_service,
+        gym=gym_service,
+        usual_week=usual_week_service,
         connections=tool_connection_service,
         composio=composio,
         browser=browser,
@@ -342,7 +422,7 @@ def build_container(
         identity_admin = SupabaseAdminClient(
             http, supabase_url=settings.SUPABASE_URL, secret_key=settings.SUPABASE_SECRET_KEY
         )
-    user_service = UserService(session_factory, clock=clock)
+    user_service = UserService(session_factory, owners=settings.OWNER_EMAILS, clock=clock)
     schedule_runner = ScheduleRunner(
         session_factory,
         model=assistant_model,
@@ -425,17 +505,15 @@ def build_container(
         background=background,
         token_verifier=token_verifier,
         user_service=user_service,
-        chat_service=ChatService(
-            session_factory,
-            composio=composio,
-            connections=tool_connection_service,
-            attachments=attachments,
-            clock=clock,
-        ),
+        chat_service=ChatService(session_factory, actions=approved_actions, clock=clock),
+        app_action_service=AppActionService(session_factory, approved_actions, clock=clock),
+        skill_catalog=skill_catalog,
+        clock=clock,
         chat_turn_service=ChatTurnService(
             session_factory,
             model=assistant_model,
             toolbox=toolbox,
+            skills=skill_catalog,
             background=background,
             usage=usage_service,
             max_steps=settings.ASSISTANT_MAX_STEPS,
@@ -466,11 +544,13 @@ def build_container(
         ),
         tool_connection_service=tool_connection_service,
         usage_service=usage_service,
+        start_over_service=StartOverService(session_factory),
         account_service=AccountService(
             session_factory,
             users=user_service,
             connections=tool_connection_service,
             identity=identity_admin,
+            clock=clock,
         ),
         push_service=push_service,
         retrieval_engine=retrieval_engine,
@@ -484,12 +564,39 @@ def build_container(
         people_service=PeopleService(session_factory, clock=clock),
         export_service=ExportService(session_factory, clock=clock),
         life_state_service=life_state_service,
-        insight_service=InsightService(
+        insight_service=insight_service,
+        moves_service=MovesService(
+            session_factory,
+            move_library,
+            today=today_service,
+            insights=insight_service,
+            default_timezone=settings.DEFAULT_TIMEZONE,
+            clock=clock,
+        ),
+        mind_service=MindService(
+            session_factory, mind_reader, retrieval=retrieval_engine, clock=clock
+        ),
+        analytics_service=analytics_service,
+        usual_week_service=usual_week_service,
+        access_list=AccessList(
+            session_factory,
+            configured=settings.ACCESS_ALLOWED_EMAILS,
+            owners=settings.OWNER_EMAILS,
+        ),
+        owner_service=OwnerService(session_factory, analytics=analytics_service, clock=clock),
+        story_service=StoryService(
             session_factory, default_timezone=settings.DEFAULT_TIMEZONE, clock=clock
         ),
-        today_service=TodayService(
-            session_factory, default_timezone=settings.DEFAULT_TIMEZONE, clock=clock
+        channel_service=ChannelService(
+            session_factory,
+            writer=channel_writer,
+            search=web_search,
+            reader=web_reader,
+            default_timezone=settings.DEFAULT_TIMEZONE,
+            clock=clock,
         ),
+        gym_service=gym_service,
+        today_service=today_service,
         memory_capture=memory_capture,
         document_service=document_service,
         link_service=link_service,
@@ -520,6 +627,18 @@ def build_container(
             session_factory,
             push_service,
             default_timezone=settings.DEFAULT_TIMEZONE,
+            library=move_library,
+            clock=clock,
+        ),
+        follow_up_service=follow_up_service,
+        follow_up_dispatcher=FollowUpDispatcher(
+            session_factory,
+            model=assistant_model,
+            toolbox=toolbox,
+            usage=usage_service,
+            push=push_service,
+            max_steps=settings.ASSISTANT_MAX_STEPS,
+            default_timezone=settings.DEFAULT_TIMEZONE,
             clock=clock,
         ),
         pacer=BackgroundPacer(
@@ -530,14 +649,19 @@ def build_container(
     )
 
 
-def _web_search(settings: Settings, http: httpx.AsyncClient) -> WebSearch:
+def _web_search(
+    settings: Settings, http: httpx.AsyncClient, *, claude: SearchProvider | None
+) -> WebSearch:
     """The configured search providers in the order they are tried: the user's own SearXNG,
-    a Brave key, then Wikipedia, which needs nothing."""
+    a Brave key, Claude's web search (the whole web, on the Anthropic key), then Wikipedia,
+    which needs nothing."""
     providers: list[SearchProvider] = []
     if settings.SEARXNG_URL is not None:
         providers.append(SearxngProvider(http, base_url=settings.SEARXNG_URL))
     if settings.BRAVE_SEARCH_API_KEY is not None:
         providers.append(BraveProvider(http, api_key=settings.BRAVE_SEARCH_API_KEY))
+    if claude is not None:
+        providers.append(claude)
     providers.append(WikipediaProvider(http))
     return WebSearch(providers)
 

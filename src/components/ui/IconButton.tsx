@@ -8,14 +8,17 @@
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import type { haptic } from '@/lib/haptics';
 import { PressableScale } from './PressableScale';
+import { track } from '@/lib/analytics';
 
 export interface IconButtonProps {
   icon: IconSvgElement;
   onPress?: () => void;
   accessibilityLabel: string;
+  /** What analytics calls this button, when its label could hold someone's own words. */
+  analyticsId?: string;
   variant?: 'filled' | 'plain' | 'tinted';
   /** Diameter of the visual. */
   size?: number;
@@ -37,6 +40,7 @@ export function IconButton({
   icon,
   onPress,
   accessibilityLabel,
+  analyticsId,
   variant = 'filled',
   size = 36,
   iconSize,
@@ -48,13 +52,22 @@ export function IconButton({
   style,
   testID,
 }: IconButtonProps) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const slop = Math.max(0, (MIN_TARGET - size) / 2);
   const background =
     variant === 'filled' ? Colors.tertiaryFill : variant === 'tinted' ? Colors.tintFill : 'transparent';
   const foreground = color ?? (variant === 'filled' ? Colors.label : Colors.tint);
   return (
     <PressableScale
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              track('tap', { kind: 'icon', label: analyticsId ?? accessibilityLabel });
+              onPress();
+            }
+          : undefined
+      }
       disabled={disabled}
       haptic={hapticKind}
       hitSlop={{ top: slop, bottom: slop, left: slop, right: slop }}
@@ -79,7 +92,7 @@ export function IconButton({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   button: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -93,8 +106,8 @@ const styles = StyleSheet.create({
     borderRadius: 4.5,
     backgroundColor: Colors.tint,
     borderWidth: 1.5,
-    borderColor: Colors.white,
+    borderColor: Colors.systemBackground,
   },
-});
+}));
 
 export default IconButton;

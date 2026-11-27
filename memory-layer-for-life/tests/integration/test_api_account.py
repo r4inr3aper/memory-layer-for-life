@@ -4,20 +4,15 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.base import new_uuid
-from app.db.session import transaction
 from app.domain.errors import IntegrationError
 from app.models.app_user import AppUser
 from app.models.chat_thread import ChatThread
-from app.models.daily_usage import DailyUsage
 from app.models.feedback import Feedback
-from app.models.llm_call import LlmCall
 from app.models.push_token import PushToken
 from app.models.scheduled_task import ScheduledTask
 from tests.integration.conftest import AssistantHarness, AssistantHarnessFactory
 from tests.support.app_api import API, confirmed_schedule, main_thread, stream
 from tests.support.assistant import new_principal, say
-from tests.support.pipeline import DEFAULT_START
 
 # --- Personalization -------------------------------------------------------------------
 
@@ -123,7 +118,7 @@ async def test_the_assistant_knows_the_name_the_user_gave_it(
     await stream(assistant_api, headers, thread_id, "hello again")
 
     first, second = (request.request.context for request in assistant_api.model.requests)
-    assert "Your name: Cooper." in first
+    assert "Your name: Zoop." in first
     assert "Your name: Nova." in second
 
 
@@ -185,7 +180,7 @@ async def _count(
     return int(total or 0)
 
 
-async def test_deleting_the_account_removes_everything_and_revokes_access(
+async def test_closing_the_account_keeps_the_data_and_stops_everything(
     assistant_api: AssistantHarness, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     principal = new_principal()
@@ -196,23 +191,7 @@ async def test_deleting_the_account_removes_everything_and_revokes_access(
         json={"token": "ExponentPushToken[device]", "platform": "android"},
         headers=headers,
     )
-    await assistant_api.client.post(f"{API}/feedback", json={"message": "bye"}, headers=headers)
     account = assistant_api.composio.add_account(principal.id, "gmail")
-    call_id = new_uuid()
-    async with transaction(session_factory) as session:
-        session.add(
-            LlmCall(
-                id=call_id,
-                provider="anthropic",
-                operation="chat",
-                origin="assistant",
-                status="succeeded",
-                requested_model="claude-haiku-5-5",
-                started_at=DEFAULT_START,
-                duration_ms=10,
-                user_id=principal.id,
-            )
-        )
 
     response = await assistant_api.client.delete(f"{API}/me", headers=headers)
 
@@ -224,29 +203,30 @@ async def test_deleting_the_account_removes_everything_and_revokes_access(
     }
     assert assistant_api.composio.deleted == [account.id]
     assert assistant_api.identity.deleted == [principal.id]
-    for model in (ChatThread, ScheduledTask, PushToken, Feedback, DailyUsage):
-        assert await _count(session_factory, model, principal.id) == 0, model.__name__
+    assert await _count(session_factory, ChatThread, principal.id) == 1
+    assert await _count(session_factory, ScheduledTask, principal.id) == 1
+    assert await _count(session_factory, PushToken, principal.id) == 0
     async with session_factory() as session:
-        assert await session.get(AppUser, principal.id) is None
-        call = await session.get(LlmCall, call_id)
-    assert call is not None
-    assert call.user_id is None  # the cost log keeps its facts without the owner
+        user = await session.get(AppUser, principal.id)
+        schedule = await session.scalar(
+            select(ScheduledTask).where(ScheduledTask.user_id == principal.id)
+        )
+    assert user is not None
+    assert user.deleted_at is not None
+    assert user.notifications_enabled is False
+    assert schedule is not None
+    assert (schedule.status, schedule.next_run_at) == ("cancelled", None)
 
 
-async def test_signing_in_after_deletion_starts_an_empty_account(
-    assistant_api: AssistantHarness,
-) -> None:
+async def test_a_closed_account_cannot_be_used_again(assistant_api: AssistantHarness) -> None:
     headers = assistant_api.sign_in(new_principal())
-    await assistant_api.client.patch(f"{API}/me", json={"assistant_name": "Nova"}, headers=headers)
     await main_thread(assistant_api, headers)
 
     await assistant_api.client.delete(f"{API}/me", headers=headers)
     me = await assistant_api.client.get(f"{API}/me", headers=headers)
-    threads = await assistant_api.client.get(f"{API}/threads", headers=headers)
 
-    assert me.status_code == 200, me.text
-    assert me.json()["assistant_name"] is None
-    assert threads.json()["total"] == 0
+    assert me.status_code == 403
+    assert me.json()["error_code"] == "ACCOUNT_CLOSED"
 
 
 async def test_an_app_that_cannot_be_revoked_is_reported(
@@ -271,7 +251,7 @@ async def test_an_app_that_cannot_be_revoked_is_reported(
     )
 
 
-async def test_without_the_secret_key_the_data_goes_but_the_sign_in_stays(
+async def test_without_the_secret_key_the_sign_in_stays(
     assistant_api_with: AssistantHarnessFactory,
 ) -> None:
     async with assistant_api_with(with_identity=False) as harness:
@@ -285,7 +265,7 @@ async def test_without_the_secret_key_the_data_goes_but_the_sign_in_stays(
     assert harness.identity.deleted == []
 
 
-async def test_a_supabase_failure_is_reported_after_the_data_is_gone(
+async def test_a_supabase_failure_is_reported_after_the_account_closes(
     assistant_api: AssistantHarness,
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
@@ -303,4 +283,4 @@ async def test_a_supabase_failure_is_reported_after_the_data_is_gone(
 
     assert response.status_code == 502
     assert response.json()["error_code"] == "INTEGRATION_FAILED"
-    assert await _count(session_factory, ChatThread, principal.id) == 0
+    assert await _count(session_factory, ChatThread, principal.id) == 1

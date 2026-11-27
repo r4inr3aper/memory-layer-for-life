@@ -16,13 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import Clock, utc_now
 from app.db.base import new_uuid
 from app.db.session import transaction
+from app.domain.app_actions import draft_refusal
 from app.domain.conversation import heuristic_title
 from app.domain.enums import ChatRole, MemoryStatus, MemoryType, ProposalStatus, ThreadKind
 from app.domain.errors import (
+    AppActionError,
     AttachmentUnavailableError,
     ChatTurnInProgressError,
-    IntegrationError,
-    IntegrationNotConfiguredError,
     JobApplicationDraftError,
     ProtectedThreadError,
     RecordNotFoundError,
@@ -31,18 +31,27 @@ from app.domain.errors import (
 from app.domain.memory_policy import display_title
 from app.domain.principal import Principal
 from app.domain.retrieval import any_term_tsquery, lexical_terms, normalize_query
-from app.domain.tool_catalog import find_tool
-from app.integrations.composio import SERVICE_NAME, ComposioClient
 from app.models.chat_message import ChatMessage
 from app.models.chat_thread import ChatThread
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.memory_repository import MemoryRepository
 from app.schemas.message_metadata import JobApplicationDraft, MessageMetadata, ScheduleProposal
-from app.services.attachments import AppAttachments, references
-from app.services.tool_connections import ToolConnectionService
+from app.services.approved_actions import ApprovedActions
 
-MAIN_THREAD_TITLE: Final = "Main Chat"
+MAIN_THREAD_TITLE: Final = "Zoop"
 NEW_SIDE_THREAD_TITLE: Final = "New chat"
+_DRAFT_MISMATCH: Final = (
+    "This draft can't be sent because it doesn't match what the card shows. Ask for it again."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadListing:
+    """A chat as the chat list shows it."""
+
+    thread: ChatThread
+    latest: ChatMessage | None
+    message_count: int
 
 
 def title_from_text(text: str) -> str:
@@ -55,6 +64,11 @@ def title_from_text(text: str) -> str:
 def turn_running(thread: ChatThread, now: datetime) -> bool:
     """Whether a reply holds the thread's lease right now, in any process."""
     return thread.turn_lease_until is not None and thread.turn_lease_until > now
+
+
+def end_skill(thread: ChatThread) -> None:
+    thread.active_skill = None
+    thread.active_skill_until = None
 
 
 async def append_message(
@@ -107,15 +121,11 @@ class ChatService:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        composio: ComposioClient | None = None,
-        connections: ToolConnectionService | None = None,
-        attachments: AppAttachments | None = None,
+        actions: ApprovedActions,
         clock: Clock = utc_now,
     ) -> None:
         self._session_factory = session_factory
-        self._composio = composio
-        self._connections = connections
-        self._attachments = attachments
+        self._actions = actions
         self._clock = clock
 
     async def search_messages(
@@ -145,13 +155,20 @@ class ChatService:
 
     async def list_threads(
         self, principal: Principal, *, kind: ThreadKind | None, limit: int, offset: int
-    ) -> tuple[list[ChatThread], int]:
-        """Threads with the most recent activity first. A side thread nobody has written in
-        yet is left out: it has nothing to show but "New chat"."""
+    ) -> tuple[list[ThreadListing], int]:
+        """Threads with the most recent activity first, each with its newest message. A side
+        thread nobody has written in yet is left out: it has nothing to show but "New chat"."""
         async with self._session_factory() as session:
-            return await ChatRepository(session).list_threads(
+            chat = ChatRepository(session)
+            threads, total = await chat.list_threads(
                 principal.id, kind=kind, limit=limit, offset=offset, include_empty_side=False
             )
+            previews = await chat.previews([thread.id for thread in threads])
+        listings = []
+        for thread in threads:
+            latest, count = previews.get(thread.id, (None, 0))
+            listings.append(ThreadListing(thread=thread, latest=latest, message_count=count))
+        return listings, total
 
     async def ensure_main_thread(self, principal: Principal) -> ChatThread:
         async with transaction(self._session_factory) as session:
@@ -204,6 +221,19 @@ class ChatService:
                 raise ChatTurnInProgressError
             await chat.delete_messages(thread.id)
             thread.updated_at = now
+            end_skill(thread)
+
+    async def end_skill(self, principal: Principal, thread_id: uuid.UUID) -> None:
+        """Take the thread out of its skill. Refused while a reply runs in it, which may
+        still be using the skill and would show it as on again."""
+        now = self._clock()
+        async with transaction(self._session_factory) as session:
+            thread = await existing_thread(
+                ChatRepository(session), principal, thread_id, for_update=True
+            )
+            if turn_running(thread, now):
+                raise ChatTurnInProgressError
+            end_skill(thread)
 
     async def list_messages(
         self, principal: Principal, thread_id: uuid.UUID, *, limit: int, offset: int
@@ -212,6 +242,24 @@ class ChatService:
             chat = ChatRepository(session)
             await existing_thread(chat, principal, thread_id)
             return await chat.recent_messages(thread_id, limit=limit, offset=offset)
+
+    async def messages_around(
+        self,
+        principal: Principal,
+        thread_id: uuid.UUID,
+        message_id: uuid.UUID,
+        *,
+        before: int,
+        after: int,
+    ) -> list[ChatMessage]:
+        """A message of the user's with the ones around it, as a search result opens it."""
+        async with self._session_factory() as session:
+            chat = ChatRepository(session)
+            await existing_thread(chat, principal, thread_id)
+            message = await chat.get_message(thread_id, message_id)
+            if message is None:
+                raise RecordNotFoundError("Message", str(message_id))
+            return await chat.messages_around(thread_id, message, before=before, after=after)
 
     async def saved_memories(
         self, principal: Principal, messages: Sequence[ChatMessage]
@@ -326,41 +374,29 @@ class ChatService:
             return message
 
     async def _execute_job_draft(self, principal: Principal, draft: JobApplicationDraft) -> None:
-        composio = self._composio
-        if composio is None or self._connections is None:
-            raise IntegrationNotConfiguredError(SERVICE_NAME, "COMPOSIO_API_KEY")
-        app = draft.delivery_app.strip().lower()
-        spec = find_tool(app)
-        if spec is None:
-            raise IntegrationError(SERVICE_NAME, f"Unknown app '{app}' in this draft.")
-        if not draft.send_tool_slug.strip().lower().startswith(f"{app}_"):
-            raise IntegrationError(
-                SERVICE_NAME,
-                f"The draft's send action does not belong to {spec.name}.",
-            )
-        accounts = await self._connections.active_accounts(principal)
-        account_ids = accounts.get(app, [])
-        if not account_ids:
-            raise IntegrationError(
-                SERVICE_NAME, f"{spec.name} is not connected. Connect it and try again."
-            )
-        arguments: dict[str, object] = dict(draft.send_arguments)
-        if references(arguments):
-            # The files the card showed, staged for this send; a deleted one stops it.
-            if self._attachments is None:
-                raise AttachmentUnavailableError("Files cannot be attached right now.")
-            arguments = await self._attachments.stage(
-                principal.id, arguments, toolkit=app, tool_slug=draft.send_tool_slug
-            )
-        session_id = await composio.create_session(str(principal.id), app, account_ids)
-        execution = await composio.execute_tool(session_id, draft.send_tool_slug, arguments)
+        # Checked again here: a draft stored before this rule existed gets no pass.
+        refusal = draft_refusal(
+            tool_slug=draft.send_tool_slug,
+            recipient=draft.recipient_email,
+            subject=draft.subject,
+            body=draft.body,
+            arguments=draft.send_arguments,
+        )
+        if refusal is not None:
+            raise JobApplicationDraftError(_DRAFT_MISMATCH)
+        execution = await self._actions.run(
+            principal,
+            app=draft.delivery_app.strip().lower(),
+            tool_slug=draft.send_tool_slug.strip(),
+            arguments=draft.send_arguments,
+        )
         if not execution.successful:
-            raise IntegrationError(SERVICE_NAME, execution.error or "could not send the email.")
+            raise JobApplicationDraftError("The email could not be sent. Check it and try again.")
 
     def _job_draft_error_message(self, error: Exception) -> str:
-        if isinstance(error, IntegrationError):
+        if isinstance(error, AppActionError | JobApplicationDraftError):
             return error.message
-        if isinstance(error, JobApplicationDraftError | AttachmentUnavailableError):
+        if isinstance(error, AttachmentUnavailableError):
             return error.message
         return "Could not send the draft right now. Please try again."
 

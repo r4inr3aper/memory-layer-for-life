@@ -1,5 +1,5 @@
 """Scheduling v2 against PostgreSQL: one-time, weekday, monthly, and interval schedules;
-editing and deleting; skipping late or overlapping slots; and Cooper's proposals.
+editing and deleting; skipping late or overlapping slots; and Zoop's proposals.
 
 The test clock starts on Thursday 2026-10-01 at 12:00 UTC.
 """
@@ -20,6 +20,7 @@ from tests.support.app_api import (
     confirmed_schedule,
     connect_app,
     main_thread,
+    routine_thread,
     run_now,
     stream,
 )
@@ -280,6 +281,7 @@ async def test_deleting_removes_the_schedule_and_its_history_but_not_the_chat(
     assistant_api.model.script(say("Story one."))
     run = await run_now(assistant_api, headers, schedule["id"])
     path = f"{API}/schedules/{schedule['id']}"
+    thread_id = await routine_thread(assistant_api, headers, schedule["id"])
 
     deleted = await assistant_api.client.delete(path, headers=headers)
 
@@ -288,7 +290,6 @@ async def test_deleting_removes_the_schedule_and_its_history_but_not_the_chat(
     assert (await assistant_api.client.get(f"{path}/runs", headers=headers)).status_code == 404
     activity = (await assistant_api.client.get(f"{API}/activity", headers=headers)).json()
     assert activity["total"] == 0
-    thread_id = await main_thread(assistant_api, headers)
     messages = (
         await assistant_api.client.get(f"{API}/threads/{thread_id}/messages", headers=headers)
     ).json()["items"]
@@ -406,10 +407,10 @@ async def test_an_interval_slot_late_by_more_than_half_its_period_is_skipped(
     assert after["last_run_status"] == "skipped"
 
 
-# --- Cooper's proposals ----------------------------------------------------------------
+# --- Zoop's proposals ----------------------------------------------------------------
 
 
-async def test_cooper_can_propose_weekdays_and_one_time_reminders(
+async def test_zoop_can_propose_weekdays_and_one_time_reminders(
     assistant_api: AssistantHarness,
 ) -> None:
     headers = assistant_api.sign_in(new_principal())
@@ -469,7 +470,7 @@ async def test_a_proposal_stored_before_v2_still_confirms(
     assert confirmed.json()["schedule"]["weekdays"] == ["monday"]
 
 
-async def test_cooper_is_told_when_the_app_for_results_is_not_connected(
+async def test_zoop_is_told_when_the_app_for_results_is_not_connected(
     assistant_api: AssistantHarness,
 ) -> None:
     headers = assistant_api.sign_in(new_principal())

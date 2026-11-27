@@ -1,13 +1,13 @@
 /**
  * Memories Screen ('/memories')
  *
- * What Cooper remembers about the user, in three segments:
+ * What Zoop remembers about the user, in three segments:
  *
  * - All: memories that may still be true, newest first and grouped by when they were
  *   saved, with search (words, names, and meaning; or the chats themselves) and the switch
  *   for saving chats as memories.
  * - To review: memories waiting to be accepted, pairs that look like duplicates or
- *   conflicts, and messages Cooper held back.
+ *   conflicts, and messages Zoop held back.
  * - People: the people, places, and things the memories mention.
  *
  * "+" opens a pull-down menu to write a memory, read one from a file, or import a chat.
@@ -23,7 +23,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   StyleSheet,
   TextInput,
@@ -31,26 +30,16 @@ import {
   type ListRenderItemInfo,
 } from 'react-native';
 import Animated, {
-  FadeIn,
-  FadeOut,
-  Keyframe,
-  ReduceMotion,
-  useReducedMotion,
 } from 'react-native-reanimated';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
+import { HugeiconsIcon } from '@hugeicons/react-native';
 import {
   AlertCircleIcon,
-  ArrowRight01Icon,
   Brain01Icon,
   CancelCircleIcon,
   CheckmarkCircle02Icon,
-  File01Icon,
-  MessageMultiple01Icon,
-  PencilEdit02Icon,
   PlusSignIcon,
   Search01Icon,
-  UserGroupIcon,
 } from '@hugeicons/core-free-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -65,28 +54,25 @@ import {
   ListSection,
   PressableScale,
   ScreenHeader,
-  SegmentedControl,
   useScrollY,
 } from '@/components/ui';
 import { MemoryEditorModal, type MemoryDraft } from '@/components/memories/MemoryEditorModal';
 import {
-  CellPressable,
-  EntityAvatar,
   InsetCell,
   InsetGroupHeader,
   LEADING_INSET,
   MemoryRow,
 } from '@/components/memories/MemoryRow';
 import {
+  FailedSaveCard,
   HeldBackCard,
   SuggestionCard,
   type SuggestionChoice,
 } from '@/components/memories/ReviewCards';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import {
   Elevation,
   Hairline,
-  Motion,
   Radius,
   ScreenMargin,
   Typography,
@@ -101,74 +87,45 @@ import {
   changeMemoryStatus,
   createMemory,
   dismissHeldBack,
+  retryFailedSave,
   dismissSuggestion,
   getReviewInbox,
   keepMemory,
   listMyMemories,
-  listPeople,
   MAX_MEMORY_SEARCH_RESULTS,
   saveHeldBack,
   searchMyMemories,
 } from '@/lib/api/memories';
 import type {
+  FailedMemorySave,
   HeldBack,
   MemoryItem,
   MemorySuggestion,
-  MessageHit,
-  Person,
   ReviewInbox,
 } from '@/lib/api/types';
-import { formatRelativeTime } from '@/lib/formatTime';
-import { groupMemoriesByTime, heldBackDraft, memoryTypeLabel } from '@/lib/memories';
+import { groupMemoriesByTime, heldBackDraft } from '@/lib/memories';
 import { openChatThread } from '@/lib/navigation';
-import { searchMessages } from '@/lib/api/life';
-import { memoryFromFile } from '@/lib/api/sources';
-import { pickAttachments } from '@/lib/attachmentPicker';
-import { snippetParts } from '@/lib/life';
 
 const PAGE_SIZE = 30;
 const SEARCH_DELAY_MS = 350;
 const ACCEPT_ALL_LIMIT = 100;
 
-type Tab = 'all' | 'review' | 'people';
+type Tab = 'all' | 'review';
+
+// Tasks live on the To do page; this list is what Zoop knows.
+const isTask = (memory: MemoryItem) => memory.memory_type === 'task';
 
 type Editor = { kind: 'create' } | { kind: 'held'; heldBack: HeldBack };
 
-const ADD_OPTIONS: readonly {
-  key: 'write' | 'file' | 'import';
-  label: string;
-  hint: string;
-  icon: IconSvgElement;
-}[] = [
-  { key: 'write', label: 'Write a memory', hint: 'Something for Cooper to know.', icon: PencilEdit02Icon },
-  { key: 'file', label: 'From a photo or PDF', hint: 'A receipt, a note, a document.', icon: File01Icon },
-  { key: 'import', label: 'Import a WhatsApp chat', hint: 'Bring an exported chat in.', icon: MessageMultiple01Icon },
-];
-
-const SEARCH_SCOPES = [
-  { value: 'memories', label: 'Memories' },
-  { value: 'chats', label: 'Chats' },
-] as const;
-
 const NEW_DRAFT: MemoryDraft = { content: '', memory_type: 'note', sensitive: false };
-
-// The add menu grows out of the "+" it hangs from, from 95% (never from nothing), on a
-// strong ease-out; with Reduce Motion it only fades. It leaves faster than it came.
-const MENU_IN = new Keyframe({
-  0: { opacity: 0, transform: [{ scale: 0.95 }] },
-  100: { opacity: 1, transform: [{ scale: 1 }], easing: Motion.easeOut },
-}).duration(Motion.duration.small);
-const MENU_FADE_IN = FadeIn.duration(Motion.duration.small).reduceMotion(ReduceMotion.Never);
-const MENU_OUT = FadeOut.duration(140).easing(Motion.easeOut).reduceMotion(ReduceMotion.Never);
 
 /** One row of the list: a group header, a row in an inset group, or a review card. */
 type Entry =
   | { kind: 'header'; key: string; title: string; acceptAll?: boolean }
   | { kind: 'memory'; key: string; memory: MemoryItem; first: boolean; last: boolean; review: boolean }
-  | { kind: 'hit'; key: string; hit: MessageHit; first: boolean; last: boolean }
-  | { kind: 'person'; key: string; person: Person; first: boolean; last: boolean }
   | { kind: 'suggestion'; key: string; suggestion: MemorySuggestion; last: boolean }
-  | { kind: 'heldBack'; key: string; heldBack: HeldBack; last: boolean };
+  | { kind: 'heldBack'; key: string; heldBack: HeldBack; last: boolean }
+  | { kind: 'failed'; key: string; failed: FailedMemorySave; last: boolean };
 
 function suggestionKey(suggestion: MemorySuggestion): string {
   return `${suggestion.first.id}:${suggestion.second.id}`;
@@ -186,15 +143,14 @@ function memoryEntries(memories: readonly MemoryItem[], review = false): Entry[]
 }
 
 export default function MemoriesScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const hasSession = useRequireSession();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
   const { scrollY, onScroll } = useScrollY();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState<Tab>(
-    params.tab === 'review' || params.tab === 'people' ? params.tab : 'all'
-  );
+  const [tab, setTab] = useState<Tab>(params.tab === 'review' ? 'review' : 'all');
 
   const [captureEnabled, setCaptureEnabled] = useState<boolean | null>(null);
   const [isSavingSetting, setIsSavingSetting] = useState(false);
@@ -202,7 +158,6 @@ export default function MemoriesScreen() {
   const [total, setTotal] = useState(0);
   const [inbox, setInbox] = useState<ReviewInbox | null>(null);
   const [proposed, setProposed] = useState<MemoryItem[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -211,14 +166,9 @@ export default function MemoriesScreen() {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [isAcceptingAll, setIsAcceptingAll] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
-  const [isReadingFiles, setIsReadingFiles] = useState(false);
 
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState<{ text: string; items: MemoryItem[] } | null>(null);
-  // Search memories, or the chats themselves.
-  const [searchIn, setSearchIn] = useState<'memories' | 'chats'>('memories');
-  const [chatSearch, setChatSearch] = useState<{ text: string; items: MessageHit[] } | null>(null);
 
   const load = useCallback((signal?: AbortSignal) => {
     return Promise.all([
@@ -226,15 +176,13 @@ export default function MemoriesScreen() {
       listMyMemories({ limit: PAGE_SIZE, offset: 0 }, signal),
       getReviewInbox(signal),
       listMyMemories({ status: ['proposed'], limit: PAGE_SIZE, offset: 0 }, signal),
-      listPeople({ limit: 100, offset: 0 }, signal),
     ])
-      .then(([me, page, review, toReview, found]) => {
+      .then(([me, page, review, toReview]) => {
         setCaptureEnabled(me.memory_capture_enabled);
         setMemories(page.items);
         setTotal(page.total);
         setInbox(review);
         setProposed(toReview.items);
-        setPeople(found.items);
         setError(null);
         setHasLoaded(true);
       })
@@ -261,16 +209,6 @@ export default function MemoriesScreen() {
     if (!searchText) return undefined;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      if (searchIn === 'chats') {
-        searchMessages(searchText, 30, controller.signal)
-          .then((items) => setChatSearch({ text: searchText, items }))
-          .catch((searchError) => {
-            if (isAbortError(searchError, controller.signal)) return;
-            showToast(getErrorMessage(searchError, 'Search failed'));
-            setChatSearch({ text: searchText, items: [] });
-          });
-        return;
-      }
       searchMyMemories(searchText, MAX_MEMORY_SEARCH_RESULTS, controller.signal)
         .then((result) =>
           setSearch({ text: searchText, items: result.items.map((hit) => hit.memory) })
@@ -285,21 +223,17 @@ export default function MemoriesScreen() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchText, searchIn]);
+  }, [searchText]);
   const results = searchText && search?.text === searchText ? search.items : null;
-  const chatResults = searchText && chatSearch?.text === searchText ? chatSearch.items : null;
-  const isSearching =
-    Boolean(searchText) &&
-    (searchIn === 'chats' ? chatSearch?.text !== searchText : search?.text !== searchText);
+  const isSearching = Boolean(searchText) && search?.text !== searchText;
 
-  const sections = useMemo(() => groupMemoriesByTime(memories), [memories]);
+  const sections = useMemo(() => groupMemoriesByTime(memories.filter((memory) => !isTask(memory))), [memories]);
   const reviewCount =
     (inbox?.proposed_count ?? 0) + (inbox?.suggestions.length ?? 0) + (inbox?.held_back_count ?? 0);
   const proposedCount = inbox?.proposed_count ?? proposed.length;
 
   // What the list shows: the timeline, search results (memories or chats), or a segment.
-  const mode =
-    tab === 'all' ? (searchText ? (searchIn === 'chats' ? 'chats' : 'results') : 'timeline') : tab;
+  const mode = tab === 'all' ? (searchText ? 'results' : 'timeline') : tab;
 
   const entries = useMemo((): Entry[] => {
     if (mode === 'timeline') {
@@ -308,29 +242,26 @@ export default function MemoriesScreen() {
         ...memoryEntries(section.data),
       ]);
     }
-    if (mode === 'results') return memoryEntries(results ?? []);
-    if (mode === 'chats') {
-      const hits = chatResults ?? [];
-      return hits.map((hit, index) => ({
-        kind: 'hit',
-        key: `c:${hit.message_id}`,
-        hit,
-        first: index === 0,
-        last: index === hits.length - 1,
-      }));
-    }
-    if (mode === 'people') {
-      return people.map((person, index) => ({
-        kind: 'person',
-        key: `p:${person.id}`,
-        person,
-        first: index === 0,
-        last: index === people.length - 1,
-      }));
-    }
+    if (mode === 'results') return memoryEntries((results ?? []).filter((memory) => !isTask(memory)));
     const suggestions = inbox?.suggestions ?? [];
     const heldBack = inbox?.held_back ?? [];
+    const failed = inbox?.failed ?? [];
     const list: Entry[] = [];
+    if (failed.length) {
+      list.push({
+        kind: 'header',
+        key: 'h:failed',
+        title: `Couldn't save · ${inbox?.failed_count ?? failed.length}`,
+      });
+      failed.forEach((item, index) =>
+        list.push({
+          kind: 'failed',
+          key: `f:${item.run_id}`,
+          failed: item,
+          last: index === failed.length - 1,
+        })
+      );
+    }
     if (suggestions.length) {
       list.push({ kind: 'header', key: 'h:suggestions', title: `Look alike · ${suggestions.length}` });
       suggestions.forEach((suggestion, index) =>
@@ -367,7 +298,7 @@ export default function MemoriesScreen() {
       list.push(...memoryEntries(proposed, true));
     }
     return list;
-  }, [mode, sections, results, chatResults, people, inbox, proposed, proposedCount]);
+  }, [mode, sections, results, inbox, proposed, proposedCount]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -462,6 +393,12 @@ export default function MemoriesScreen() {
       return choice === 'merge' ? 'Merged' : 'Kept the newer one';
     });
 
+  const handleRetryFailed = (failed: FailedMemorySave) =>
+    act(failed.run_id, async () => {
+      await retryFailedSave(failed.run_id);
+      return 'Trying again';
+    });
+
   const handleDismissHeldBack = (heldBack: HeldBack) =>
     act(heldBack.run_id, async () => {
       await dismissHeldBack(heldBack.run_id);
@@ -479,38 +416,6 @@ export default function MemoriesScreen() {
     }
     setEditor(null);
     await load();
-  };
-
-  const addFromFiles = async () => {
-    const picked = await pickAttachments(0);
-    for (const error of picked.errors) showToast(error, 3500);
-    if (!picked.attachments.length) return;
-    setIsReadingFiles(true);
-    try {
-      let read = 0;
-      for (const file of picked.attachments) {
-        const result = await memoryFromFile(file.name, file.media_type, file.data);
-        if (result.created) read += 1;
-      }
-      showToast(
-        read
-          ? 'Read. New memories appear in a moment.'
-          : 'You saved this before; nothing new to read.',
-        3500
-      );
-      await load();
-    } catch (error) {
-      showToast(getErrorMessage(error, "Couldn't read the file"), 4000);
-    } finally {
-      setIsReadingFiles(false);
-    }
-  };
-
-  const chooseAdd = (key: (typeof ADD_OPTIONS)[number]['key']) => {
-    setIsAddMenuOpen(false);
-    if (key === 'write') setEditor({ kind: 'create' });
-    else if (key === 'file') void addFromFiles();
-    else router.push('/import');
   };
 
   const openMemory = (memory: MemoryItem) =>
@@ -541,7 +446,7 @@ export default function MemoriesScreen() {
   ) : null;
 
   const captureSection = (
-    <ListSection footer="What you tell Cooper becomes memories a moment after you send it. Only your messages are used, not Cooper's replies.">
+    <ListSection footer="What you tell Zoop becomes memories a moment after you send it. Only your messages are used, not Zoop's replies.">
       <ListRow
         title="Save chats as memories"
         accessory={
@@ -568,16 +473,15 @@ export default function MemoriesScreen() {
   const listHeader = (
     <View>
       <LargeTitle title="Memories" />
-      <SegmentedControl
-        segments={[
-          { value: 'all', label: 'All' },
-          { value: 'review', label: 'To review', badge: reviewCount || undefined },
-          { value: 'people', label: 'People' },
-        ]}
-        value={tab}
-        onChange={setTab}
-        style={styles.segments}
-      />
+      {tab === 'review' ? (
+        <ListSection>
+          <ListRow title="All memories" onPress={() => setTab('all')} />
+        </ListSection>
+      ) : reviewCount > 0 ? (
+        <ListSection>
+          <ListRow title="To review" value={String(reviewCount)} onPress={() => setTab('review')} />
+        </ListSection>
+      ) : null}
       {tab === 'all' ? (
         <View style={[styles.searchField, continuous]}>
           <HugeiconsIcon icon={Search01Icon} size={17} color={Colors.systemGray} strokeWidth={2} />
@@ -585,7 +489,7 @@ export default function MemoriesScreen() {
             style={styles.searchInput}
             value={query}
             onChangeText={setQuery}
-            placeholder="Search memories and chats"
+            placeholder="Search"
             placeholderTextColor={Colors.placeholder}
             selectionColor={Colors.tint}
             returnKeyType="search"
@@ -604,33 +508,14 @@ export default function MemoriesScreen() {
           ) : null}
         </View>
       ) : null}
-      {tab === 'all' && searchText ? (
-        <SegmentedControl
-          segments={SEARCH_SCOPES}
-          value={searchIn}
-          onChange={setSearchIn}
-          style={styles.scopes}
-        />
-      ) : null}
       {errorCard}
-      {mode === 'timeline' ? captureSection : null}
     </View>
   );
 
   const listEmpty = (() => {
-    if (mode === 'results' || mode === 'chats') {
+    if (mode === 'results') {
       if (isSearching) return spinner;
-      return (
-        <EmptyState
-          icon={Search01Icon}
-          title="No results"
-          message={
-            mode === 'chats'
-              ? `No chat mentions “${searchText}”.`
-              : `Nothing matches “${searchText}”.`
-          }
-        />
-      );
+      return <EmptyState icon={Search01Icon} title="No results" message={`Nothing matches “${searchText}”.`} />;
     }
     if (!hasLoaded) return error ? undefined : spinner;
     if (mode === 'timeline') {
@@ -638,39 +523,23 @@ export default function MemoriesScreen() {
         <EmptyState
           icon={Brain01Icon}
           title="No memories yet"
-          message="Tell Cooper something about yourself, like “My sister Priya lives in Pune”, or write one here."
+          message="Tell Zoop something about yourself, like “My sister Priya lives in Pune”, or write one here."
           actionTitle="Write a memory"
           onAction={() => setEditor({ kind: 'create' })}
         />
       );
     }
-    if (mode === 'review') {
-      return (
-        <EmptyState
-          icon={CheckmarkCircle02Icon}
-          title="Nothing to review"
-          message="New memories from your chats show up here until you accept them."
-        />
-      );
-    }
     return (
       <EmptyState
-        icon={UserGroupIcon}
-        title="No people yet"
-        message="People, places, and things you mention to Cooper show up here."
+        icon={CheckmarkCircle02Icon}
+        title="Nothing to review"
+        message="New memories from your chats show up here until you accept them."
       />
     );
   })();
 
-  // The count closes the timeline, as Contacts counts its list at the bottom.
   const listFooter =
-    mode !== 'timeline' ? undefined : isLoadingMore ? (
-      spinner
-    ) : hasLoaded && memories.length ? (
-      <AppText variant="footnote" color="secondary" align="center" style={styles.count}>
-        {total === 1 ? '1 memory' : `${total.toLocaleString()} memories`}
-      </AppText>
-    ) : undefined;
+    mode !== 'timeline' ? undefined : isLoadingMore ? spinner : hasLoaded ? captureSection : undefined;
 
   const renderEntry = ({ item }: ListRenderItemInfo<Entry>) => {
     switch (item.kind) {
@@ -710,29 +579,6 @@ export default function MemoriesScreen() {
           </InsetCell>
         );
       }
-      case 'hit':
-        return (
-          <InsetCell first={item.first} last={item.last}>
-            <HitRow hit={item.hit} onPress={() => openChatThread(item.hit.thread_id)} />
-          </InsetCell>
-        );
-      case 'person': {
-        const { person } = item;
-        return (
-          <InsetCell first={item.first} last={item.last} inset={LEADING_INSET}>
-            <ListRow
-              leading={<EntityAvatar type={person.entity_type} name={person.name} />}
-              title={person.name}
-              subtitle={
-                `${person.entity_type === 'person' ? 'Person' : memoryTypeLabel(person.entity_type)} · ` +
-                `${person.memory_count === 1 ? '1 memory' : `${person.memory_count} memories`}` +
-                `${person.last_seen_at ? ` · ${formatRelativeTime(person.last_seen_at)}` : ''}`
-              }
-              onPress={() => router.push({ pathname: '/people/[id]', params: { id: person.id } })}
-            />
-          </InsetCell>
-        );
-      }
       case 'suggestion': {
         const key = suggestionKey(item.suggestion);
         return (
@@ -746,6 +592,16 @@ export default function MemoriesScreen() {
           </View>
         );
       }
+      case 'failed':
+        return (
+          <View style={[styles.cardSlot, item.last && styles.cardSlotLast]}>
+            <FailedSaveCard
+              failed={item.failed}
+              busy={busy.has(item.failed.run_id)}
+              onRetry={() => handleRetryFailed(item.failed)}
+            />
+          </View>
+        );
       case 'heldBack':
         return (
           <View style={[styles.cardSlot, item.last && styles.cardSlotLast]}>
@@ -767,21 +623,11 @@ export default function MemoriesScreen() {
         title="Memories"
         scrollY={scrollY}
         right={
-          isReadingFiles ? (
-            <View
-              style={styles.barSpinner}
-              accessible
-              accessibilityLabel="Add a memory"
-              accessibilityState={{ disabled: true, busy: true }}>
-              <ActivityIndicator size="small" color={Colors.systemGray} />
-            </View>
-          ) : (
-            <IconButton
-              icon={PlusSignIcon}
-              onPress={() => setIsAddMenuOpen((open) => !open)}
-              accessibilityLabel="Add a memory"
-            />
-          )
+          <IconButton
+            icon={PlusSignIcon}
+            onPress={() => setEditor({ kind: 'create' })}
+            accessibilityLabel="Add a memory"
+          />
         }
       />
 
@@ -809,38 +655,6 @@ export default function MemoriesScreen() {
           }
         />
 
-        {/* The pull-down menu of "+": it hangs from the button and a tap outside closes it. */}
-        {isAddMenuOpen ? (
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setIsAddMenuOpen(false)}
-            accessibilityRole="button"
-            accessibilityLabel="Close the menu"
-          />
-        ) : null}
-        {isAddMenuOpen ? (
-          <Animated.View
-            entering={reducedMotion ? MENU_FADE_IN : MENU_IN}
-            exiting={MENU_OUT}
-            style={[styles.menu, continuous]}>
-            <View style={[styles.menuClip, continuous]}>
-              {ADD_OPTIONS.map((option, index) => (
-                <React.Fragment key={option.key}>
-                  {index > 0 ? <View style={styles.menuSeparator} /> : null}
-                  <CellPressable onPress={() => chooseAdd(option.key)} style={styles.menuItem}>
-                    <View style={styles.flex}>
-                      <AppText variant="body">{option.label}</AppText>
-                      <AppText variant="footnote" color="secondary">
-                        {option.hint}
-                      </AppText>
-                    </View>
-                    <HugeiconsIcon icon={option.icon} size={20} color={Colors.label} strokeWidth={1.8} />
-                  </CellPressable>
-                </React.Fragment>
-              ))}
-            </View>
-          </Animated.View>
-        ) : null}
       </View>
 
       <MemoryEditorModal
@@ -854,7 +668,7 @@ export default function MemoriesScreen() {
         }
         hint={
           editor?.kind === 'held'
-            ? 'Say what Cooper should remember. It keeps a link to your message.'
+            ? 'Say what Zoop should remember. It keeps a link to your message.'
             : undefined
         }
         onClose={() => setEditor(null)}
@@ -864,29 +678,8 @@ export default function MemoriesScreen() {
   );
 }
 
-/** A chat message that matches the search: who said it where and when, the words in bold. */
-function HitRow({ hit, onPress }: { hit: MessageHit; onPress: () => void }) {
-  return (
-    <CellPressable onPress={onPress} style={styles.hitRow}>
-      <View style={styles.hitTexts}>
-        <AppText variant="footnote" color="secondary" numberOfLines={1}>
-          {hit.role === 'user' ? 'You' : 'Cooper'} · {hit.thread_title} ·{' '}
-          {formatRelativeTime(hit.created_at)}
-        </AppText>
-        <AppText variant="body" numberOfLines={3}>
-          {snippetParts(hit.snippet).map((part, index) => (
-            <AppText key={index} variant="body" weight={part.match ? '600' : undefined}>
-              {part.text}
-            </AppText>
-          ))}
-        </AppText>
-      </View>
-      <HugeiconsIcon icon={ArrowRight01Icon} size={18} color={Colors.tertiaryLabel} strokeWidth={2.2} />
-    </CellPressable>
-  );
-}
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -991,4 +784,4 @@ const styles = StyleSheet.create({
     height: Hairline,
     backgroundColor: Colors.separator,
   },
-});
+}));

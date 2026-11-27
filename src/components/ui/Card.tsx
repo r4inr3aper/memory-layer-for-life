@@ -7,7 +7,7 @@
 
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { Colors } from '@/constants/colors';
+import { makeStyles } from '@/context/ThemeContext';
 import { Radius, continuous } from '@/constants/theme';
 import { PressableScale } from './PressableScale';
 
@@ -32,6 +32,7 @@ export function Card({
   accessibilityHint,
   testID,
 }: CardProps) {
+  const styles = useStyles();
   if (!onPress && !onLongPress) {
     return (
       <View style={[styles.card, continuous, containerStyle, style]} testID={testID}>
@@ -55,12 +56,12 @@ export function Card({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   card: {
     backgroundColor: Colors.secondaryGroupedBackground,
     borderRadius: Radius.lg,
     padding: 16,
   },
-});
+}));
 
 export default Card;

@@ -95,7 +95,7 @@ export function describeError(error: unknown): string {
   return "Something went wrong.";
 }
 
-type Query = Record<string, string | number | boolean | null | undefined>;
+export type Query = Record<string, string | number | boolean | null | undefined>;
 
 const API_PREFIX = "/api/v1";
 
@@ -128,12 +128,39 @@ async function toApiError(response: Response): Promise<ApiError> {
   );
 }
 
-async function request<T>(method: string, path: string, body?: unknown, params?: Query): Promise<T> {
+const OPERATOR_KEY = "operatorKey";
+
+/** The operator key for a deployed API, kept in this browser only. Local use needs none. */
+export function operatorKey(): string | null {
+  try {
+    return window.localStorage.getItem(OPERATOR_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setOperatorKey(key: string | null): void {
+  try {
+    if (key) window.localStorage.setItem(OPERATOR_KEY, key);
+    else window.localStorage.removeItem(OPERATOR_KEY);
+  } catch {
+    // Private browsing: the key lasts until the page closes.
+  }
+}
+
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  params?: Query,
+): Promise<T> {
+  const key = operatorKey();
   const response = await fetch(`${API_PREFIX}${path}${queryString(params)}`, {
     method,
     headers: {
       Accept: "application/json",
       "X-Request-ID": requestId(),
+      ...(key ? { "X-Operator-Key": key } : {}),
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,

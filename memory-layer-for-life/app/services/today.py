@@ -6,7 +6,7 @@ so sensitive memories are included and marked, as in the To do list.
 
 import uuid
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -15,14 +15,23 @@ from app.domain.enums import MemoryOrigin, MemoryStatus, MemoryType
 from app.domain.life_state import LONG_TERM_TYPES, QUESTION_TYPES, REVIEW_NEWS_WINDOW
 from app.domain.principal import Principal
 from app.domain.today import (
+    DECISION_CHECK_AFTER,
+    DECISION_CHECK_UNTIL,
     MAX_MEETINGS,
+    MAX_ON_YOUR_MIND,
     MAX_PROMISES,
     MAX_RELATED,
     MAX_TO_CONFIRM,
+    ON_YOUR_MIND_TYPES,
+    ON_YOUR_MIND_WINDOW,
+    PAST_YOU_AFTER,
+    PAST_YOU_TYPES,
+    PAST_YOU_UNTIL,
     RESURFACE_AFTER,
     RESURFACE_TYPES,
     RESURFACE_UNTIL,
     ActionCandidate,
+    is_a_thought,
     names_in,
     next_actions,
     pick_of_the_day,
@@ -63,6 +72,12 @@ class TodayView:
     to_confirm: tuple[MemoryView, ...]
     # Memories made in the last week that wait for review.
     review_count: int
+    # Something the user lived through a while back, for the evening. Never sensitive.
+    past_you: MemoryView | None = None
+    # A decision old enough to know how it turned out, for the end of the week.
+    decision_check: MemoryView | None = None
+    # What the user has been thinking about lately. Never sensitive, never a bulk import.
+    on_your_mind: tuple[MemoryView, ...] = ()
 
 
 class TodayService:
@@ -148,6 +163,34 @@ class TodayService:
                 principal.id, since=now - _TO_CONFIRM_WINDOW, limit=MAX_TO_CONFIRM
             )
             review_count = await life.count_proposed_since(principal.id, now - REVIEW_NEWS_WINDOW)
+            past_you = await self._looking_back(
+                session,
+                principal.id,
+                today,
+                kinds=PAST_YOU_TYPES,
+                created_between=(now - PAST_YOU_UNTIL, now - PAST_YOU_AFTER),
+            )
+            decision_check = await self._looking_back(
+                session,
+                principal.id,
+                today,
+                kinds=frozenset({MemoryType.DECISION}),
+                created_between=(now - DECISION_CHECK_UNTIL, now - DECISION_CHECK_AFTER),
+            )
+            recent = await life.recent_thoughts(
+                principal.id,
+                kinds=[kind.value for kind in ON_YOUR_MIND_TYPES],
+                since=now - ON_YOUR_MIND_WINDOW,
+                limit=MAX_ON_YOUR_MIND * 8,
+            )
+            from_imports = await life.imported([memory.id for memory in recent])
+            on_your_mind = [
+                view
+                for memory in recent
+                if memory.id not in from_imports
+                and is_a_thought(memory.content)
+                and not (view := MemoryView.of(memory)).sensitive
+            ][:MAX_ON_YOUR_MIND]
 
         return TodayView(
             today=today,
@@ -158,7 +201,36 @@ class TodayService:
             resurface=MemoryView.of(resurface) if resurface is not None else None,
             to_confirm=tuple(MemoryView.of(memory) for memory in to_confirm),
             review_count=review_count,
+            past_you=past_you,
+            decision_check=decision_check,
+            on_your_mind=tuple(on_your_mind),
         )
+
+    async def _looking_back(
+        self,
+        session: AsyncSession,
+        owner_id: uuid.UUID,
+        today: date,
+        *,
+        kinds: frozenset[MemoryType],
+        created_between: tuple[datetime, datetime],
+    ) -> MemoryView | None:
+        """One old memory, a different one each day, or None. Nobody asked for this one,
+        so a sensitive memory stays where it is."""
+        pick = pick_of_the_day(
+            await LifeRepository(session).resurfacing(
+                owner_id,
+                kinds=[kind.value for kind in kinds],
+                created_between=created_between,
+                untouched_since=created_between[1],
+            ),
+            today,
+        )
+        if pick is None:
+            return None
+        memory = await MemoryRepository(session).get_owned(pick, owner_id)
+        view = MemoryView.of(memory) if memory is not None else None
+        return view if view is not None and not view.sensitive else None
 
     async def _meetings(
         self, session: AsyncSession, owner_id: uuid.UUID, events: list[Memory]

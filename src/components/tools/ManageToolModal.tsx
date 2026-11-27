@@ -12,7 +12,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { AppText, BottomSheet, ListRow, ListSection } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { usePalette } from '@/context/ThemeContext';
 import { Tool, ToolConnectionStatus } from '@/types/tools';
 import { MEMORY_SOURCE_APPS, MemorySourceToggle } from './MemorySourceToggle';
 import { AppGlyph } from './ToolCard';
@@ -42,6 +42,7 @@ export const ManageToolModal: React.FC<ManageToolModalProps> = ({
   onReconnect,
   onDisconnect,
 }) => {
+  const Colors = usePalette();
   // The sheet keeps showing the last app while it slides away after `tool` is cleared.
   const [lastTool, setLastTool] = useState<Tool | null>(tool);
   if (tool && tool !== lastTool) {

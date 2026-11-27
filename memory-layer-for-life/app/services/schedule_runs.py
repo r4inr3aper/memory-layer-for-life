@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import Clock, utc_now
 from app.db.base import new_uuid
 from app.db.session import transaction
+from app.domain.app_actions import changes_data
 from app.domain.enums import (
     ChatRole,
     LlmCallOrigin,
@@ -51,6 +52,7 @@ from app.domain.errors import (
     ScheduleSlotBusyError,
     ScheduleSlotMissedError,
 )
+from app.domain.persona import persona_block
 from app.domain.principal import Principal
 from app.domain.schedule_rules import ScheduleRule
 from app.domain.tool_catalog import find_tool
@@ -67,8 +69,8 @@ from app.schemas.message_metadata import MessageMetadata, ScheduledRunNote
 from app.services.assistant.agent import AssistantAgent
 from app.services.assistant.context import TurnContext, WritePolicy
 from app.services.assistant.prompts import scheduled_context, scheduled_instructions
-from app.services.assistant.tools import AssistantToolbox, changes_data, delivery_app
-from app.services.chat import MAIN_THREAD_TITLE, append_message
+from app.services.assistant.tools import AssistantToolbox, delivery_app
+from app.services.chat import append_message
 from app.services.notifications import PushService, RunNotice
 from app.services.pacing import ALWAYS_ON, BackgroundPacer
 from app.services.tool_connections import ToolConnectionService
@@ -119,6 +121,7 @@ class _TaskSnapshot:
     delivery: ScheduleDelivery
     delivery_target: str | None
     assistant_name: str | None
+    persona: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +205,7 @@ class ScheduleRunner:
                 delivery=ScheduleDelivery(task.delivery),
                 delivery_target=task.delivery_target,
                 assistant_name=user.assistant_name if user is not None else None,
+                persona=persona_block(user.persona) if user is not None else None,
             )
 
     async def _perform(self, snapshot: _TaskSnapshot) -> _Outcome:
@@ -235,8 +239,9 @@ class ScheduleRunner:
             timezone_name=snapshot.timezone,
             original_prompt=snapshot.original_prompt,
             allow_proposals=False,
-            write_policy=WritePolicy.DELIVERY_APP_ONLY,
+            write_policy=WritePolicy.DELIVERY_ONLY,
             delivery_app=app,
+            delivery_target=snapshot.delivery_target,
             active_accounts=accounts,
         )
         result = await agent.run(
@@ -248,6 +253,7 @@ class ScheduleRunner:
                 delivery_name=spec.name if spec is not None else "chat",
                 delivery_target=snapshot.delivery_target,
                 assistant_name=snapshot.assistant_name,
+                persona=snapshot.persona,
                 connected_apps=sorted(
                     tool.name for slug in connected if (tool := find_tool(slug)) is not None
                 ),
@@ -327,13 +333,12 @@ def record_last_run(task: ScheduledTask, run: ScheduledTaskRun) -> None:
 async def _deliver_to_chat(
     session: AsyncSession, task: ScheduledTask, run: ScheduledTaskRun, now: datetime
 ) -> ChatMessage:
-    """Post the run's result to the thread the schedule came from, or the main thread."""
+    """Post the run's result to the routine's own chat, made on its first result, so results
+    land in one predictable place whichever chat the routine was set up in (ADR-071)."""
     chat = ChatRepository(session)
-    thread = None
-    if task.source_thread_id is not None:
-        thread = await chat.get_thread(task.user_id, task.source_thread_id, for_update=True)
-    if thread is None:
-        thread = await chat.ensure_main_thread(task.user_id, title=MAIN_THREAD_TITLE, now=now)
+    thread = await chat.routine_thread(
+        task.user_id, scheduled_task_id=task.id, title=task.title, now=now
+    )
     if run.status == ScheduleRunStatus.SUCCEEDED.value:
         content = f"Scheduled task complete: {task.title}"
         if run.summary:

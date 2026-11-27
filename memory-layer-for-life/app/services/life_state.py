@@ -1,9 +1,9 @@
 """Life state as the user sees and changes it: open items by when they are due, goals,
 items gone quiet, reminders, and what got done lately; marking items done, dropping them,
-opening them again; reminders Cooper sets on request; and the daily brief.
+opening them again; reminders Zoop sets on request; and the daily brief.
 
 Sensitive items appear in the owner's own overview but never in anything posted to chat
-(the brief, a reminder's text) or given to Cooper, because chat history reaches the model.
+(the brief, a reminder's text) or given to Zoop, because chat history reaches the model.
 """
 
 import uuid
@@ -211,9 +211,23 @@ class LifeStateService:
         origin: MemoryOrigin = MemoryOrigin.ASSISTANT,
     ) -> MemoryView:
         """A task the user asked to be reminded of, saved as accepted with its reminder."""
-        now = self._clock()
-        if remind_at <= now:
+        if remind_at <= self._clock():
             raise InvalidMemoryChangeError("That time has already passed. Pick a time later.")
+        return await self.create_task(
+            principal, content=content, due_on=due_on, remind_at=remind_at, origin=origin
+        )
+
+    async def create_task(
+        self,
+        principal: Principal,
+        *,
+        content: str,
+        due_on: date | None,
+        remind_at: datetime | None = None,
+        origin: MemoryOrigin = MemoryOrigin.ASSISTANT,
+    ) -> MemoryView:
+        """Something for the user to do, straight onto their To do list."""
+        now = self._clock()
         text = clean_content(content)
         metadata = user_metadata(sensitive=False)
         metadata["state"] = MemoryState.OPEN.value
@@ -234,7 +248,10 @@ class LifeStateService:
                 memory.id,
                 MemoryEventAction.CREATED,
                 now=now,
-                details={"by": origin.value, "remind_at": remind_at.isoformat()},
+                details={
+                    "by": origin.value,
+                    "remind_at": remind_at.isoformat() if remind_at else None,
+                },
             )
             return MemoryView.of(memory)
 

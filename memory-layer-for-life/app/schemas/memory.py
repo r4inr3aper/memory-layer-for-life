@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, computed_field
 
 from app.domain.enums import (
     CloseReason,
@@ -15,6 +15,7 @@ from app.domain.enums import (
     MessageSource,
     SourceRole,
 )
+from app.domain.memory_policy import display_text as readable_text
 from app.schemas.common import ResponseSchema, StrictSchema
 
 
@@ -65,6 +66,13 @@ class MemoryResponse(ResponseSchema):
         description="A short label for lists: the extractor's title, or the content without "
         "evidence-style phrasing such as 'as written'.",
     )
+
+    @computed_field(  # type: ignore[prop-decorator]
+        description="The whole memory as a person reads it, with no label such as 'Joke:'."
+    )
+    @property
+    def display_text(self) -> str:
+        return readable_text(self.content)
 
 
 class MemorySourceResponse(ResponseSchema):

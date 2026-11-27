@@ -5,17 +5,22 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.models.analytics_event import AnalyticsEvent
 from app.models.app_user import AppUser
 from app.models.chat_message import ChatMessage
 from app.models.chat_thread import ChatThread
 from app.models.daily_usage import DailyUsage
+from app.models.day_plan import DayPlan
 from app.models.entity import Entity
+from app.models.follow_up import FollowUp
 from app.models.memory import Memory
 from app.models.memory_entity import MemoryEntity
 from app.models.memory_source import MemorySource
 from app.models.scheduled_task import ScheduledTask
 from app.models.scheduled_task_run import ScheduledTaskRun
 from app.models.tool_connection import ToolConnection
+from app.models.usual_block import UsualBlock
+from app.models.workout import BodyWeight, Workout
 from app.repositories.base import BaseRepository
 
 
@@ -64,6 +69,53 @@ class ExportRepository(BaseRepository):
             select(ScheduledTask)
             .where(ScheduledTask.user_id == user_id)
             .order_by(ScheduledTask.created_at, ScheduledTask.id)
+        )
+        return list(rows)
+
+    async def follow_ups(self, user_id: uuid.UUID) -> list[FollowUp]:
+        rows = await self._session.scalars(
+            select(FollowUp)
+            .where(FollowUp.user_id == user_id)
+            .order_by(FollowUp.created_at, FollowUp.id)
+        )
+        return list(rows)
+
+    async def workouts(self, user_id: uuid.UUID) -> list[Workout]:
+        rows = await self._session.scalars(
+            select(Workout)
+            .where(Workout.user_id == user_id)
+            .options(selectinload(Workout.sets))
+            .order_by(Workout.performed_on)
+        )
+        return list(rows)
+
+    async def usual_blocks(self, user_id: uuid.UUID) -> list[UsualBlock]:
+        rows = await self._session.scalars(
+            select(UsualBlock)
+            .where(UsualBlock.user_id == user_id)
+            .order_by(UsualBlock.starts_at, UsualBlock.id)
+        )
+        return list(rows)
+
+    async def day_plans(self, user_id: uuid.UUID) -> list[DayPlan]:
+        rows = await self._session.scalars(
+            select(DayPlan).where(DayPlan.user_id == user_id).order_by(DayPlan.day)
+        )
+        return list(rows)
+
+    async def body_weights(self, user_id: uuid.UUID) -> list[BodyWeight]:
+        rows = await self._session.scalars(
+            select(BodyWeight)
+            .where(BodyWeight.user_id == user_id)
+            .order_by(BodyWeight.measured_on)
+        )
+        return list(rows)
+
+    async def analytics_events(self, user_id: uuid.UUID) -> list[AnalyticsEvent]:
+        rows = await self._session.scalars(
+            select(AnalyticsEvent)
+            .where(AnalyticsEvent.user_id == user_id)
+            .order_by(AnalyticsEvent.occurred_at)
         )
         return list(rows)
 

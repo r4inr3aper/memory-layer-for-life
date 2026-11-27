@@ -241,6 +241,29 @@ class MemoryService:
                 accepted += 1
             return accepted
 
+    async def retract_many(self, principal: Principal, memory_ids: Collection[uuid.UUID]) -> int:
+        """Set aside several proposed memories at once, as in a review of an import. Ids that
+        are not the user's or not proposed are skipped."""
+        if len(memory_ids) > MAX_BULK:
+            raise InvalidMemoryChangeError(f"Remove at most {MAX_BULK} memories at a time.")
+        now = self._clock()
+        async with transaction(self._session_factory) as session:
+            memories = MemoryRepository(session)
+            removed = 0
+            for memory in (await memories.lock_owned(set(memory_ids), principal.id)).values():
+                if memory.status != MemoryStatus.PROPOSED.value:
+                    continue
+                memory.status = MemoryStatus.RETRACTED.value
+                memory.updated_at = now
+                await memories.add_event(
+                    memory.id,
+                    MemoryEventAction.RETRACTED,
+                    now=now,
+                    details={"from": MemoryStatus.PROPOSED.value},
+                )
+                removed += 1
+            return removed
+
     async def retract(self, principal: Principal, memory_id: uuid.UUID) -> MemoryView:
         """Mark a memory as wrong. It is kept as history and never used again."""
         now = self._clock()

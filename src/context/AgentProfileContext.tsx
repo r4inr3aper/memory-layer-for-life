@@ -2,12 +2,12 @@
  * Agent Profile Context
  *
  * The assistant's name, subtitle, avatar icon, and color, as saved on the backend (`/me`).
- * Loads once the user is signed in and falls back to the defaults (Cooper) until then,
+ * Loads once the user is signed in and falls back to the defaults (Zoop) until then,
  * when signed out, and for anything the user never changed.
  */
 
-import { Colors } from '@/constants/colors';
-import { DEFAULT_AGENT_ICON, isAgentIconKey } from '@/constants/agentIcons';
+
+import { DEFAULT_AGENT_ICON, currentIconKey, isAgentIconKey } from '@/constants/agentIcons';
 import { isAbortError } from '@/lib/api/client';
 import { getMe, updateMe } from '@/lib/api/me';
 import { loadAvatarPhoto, saveAvatarPhoto } from '@/lib/customAvatar';
@@ -15,12 +15,13 @@ import type { Me, UpdateMeBody } from '@/lib/api/types';
 import { supabase } from '@/lib/supabase';
 import type { AgentProfile } from '@/types';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Hues } from '@/constants/colors';
 
 export const DEFAULT_AGENT_PROFILE: AgentProfile = {
-  name: 'Cooper',
-  subtitle: 'Autonomous Agent',
+  name: 'Zoop',
+  subtitle: 'Your personal assistant',
   icon: DEFAULT_AGENT_ICON,
-  color: Colors.primary,
+  color: Hues.blue,
 };
 
 /** Limits enforced by the backend. */
@@ -148,9 +149,12 @@ export function useAgentProfile(): AgentProfileContextValue {
 /** The profile a `/me` response describes, with defaults for unset or unknown values. */
 export function profileFromMe(me: Me): AgentProfile {
   return {
-    name: me.assistant_name?.trim() || DEFAULT_AGENT_PROFILE.name,
+    // The assistant was called Cooper before; a name saved as that is the default now.
+    name:
+      (me.assistant_name?.trim() !== 'Cooper' && me.assistant_name?.trim()) ||
+      DEFAULT_AGENT_PROFILE.name,
     subtitle: me.assistant_subtitle?.trim() || DEFAULT_AGENT_PROFILE.subtitle,
-    icon: isAgentIconKey(me.assistant_icon) ? me.assistant_icon : DEFAULT_AGENT_PROFILE.icon,
+    icon: currentIconKey(me.assistant_icon) ?? DEFAULT_AGENT_PROFILE.icon,
     color:
       me.assistant_color && HEX_COLOR.test(me.assistant_color)
         ? me.assistant_color

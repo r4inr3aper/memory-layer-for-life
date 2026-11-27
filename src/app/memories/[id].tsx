@@ -1,27 +1,17 @@
 /**
  * Memory Detail Screen ('/memories/[id]')
  *
- * One memory and why Cooper believes it: the messages it rests on (with the words quoted
- * and a link to the chat while it exists), the people and things it mentions, older
- * versions it replaced, and everything the user did to it. From here the user accepts it,
- * corrects or edits it, marks it as wrong (or restores it), or deletes it.
- *
- * Correcting the text makes a new version, so the screen moves to the new memory.
- *
- * Laid out as an iOS detail screen: a large title, the memory in a card with its actions,
- * then inset-grouped sections, and the destructive rows in a section of their own at the
- * end.
+ * One memory: what it says, where it came from, and what can be done with it. Correcting
+ * the text makes a new version, so the screen moves to the new memory.
  */
 
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, RefreshControl, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { HugeiconsIcon } from '@hugeicons/react-native';
 import {
   AlertCircleIcon,
   Brain01Icon,
-  LockIcon,
   Message01Icon,
   PencilEdit02Icon,
 } from '@hugeicons/core-free-icons';
@@ -31,7 +21,6 @@ import {
   Button,
   Card,
   EmptyState,
-  IconTile,
   LargeTitle,
   ListRow,
   ListSection,
@@ -39,31 +28,24 @@ import {
   useScrollY,
 } from '@/components/ui';
 import { MemoryEditorModal, type MemoryDraft } from '@/components/memories/MemoryEditorModal';
-import { CellPressable, EntityAvatar, memoryKind } from '@/components/memories/MemoryRow';
-import { Colors } from '@/constants/colors';
+import { CellPressable } from '@/components/memories/MemoryRow';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Radius, ScreenMargin } from '@/constants/theme';
 import { showToast } from '@/context/ToastContext';
 import { useRequireSession } from '@/hooks/useRequireSession';
 import { ApiError, getErrorMessage, isAbortError } from '@/lib/api/client';
 import { changeMemoryStatus, deleteMemory, getMemory, updateMemory } from '@/lib/api/memories';
-import type { MemoryDetail, MemorySource, MemoryStatus, UpdateMemoryBody } from '@/lib/api/types';
+import type { MemoryDetail, MemorySource, UpdateMemoryBody } from '@/lib/api/types';
 import { confirmAsync } from '@/lib/dialogs';
 import { formatRelativeTime } from '@/lib/formatTime';
 import { haptic } from '@/lib/haptics';
-import { historyText, memoryStatusLabel, memoryTypeLabel } from '@/lib/memories';
 import { openChatThread } from '@/lib/navigation';
 
 type Action = 'accept' | 'retract' | 'restore' | 'delete';
 
-// The status tag: a soft wash of the status color behind its label.
-const STATUS_COLORS: Record<MemoryStatus, { background: string; foreground: string }> = {
-  proposed: { background: Colors.tintFill, foreground: Colors.tint },
-  active: { background: Colors.successLight, foreground: Colors.systemGreen },
-  superseded: { background: Colors.tertiaryFill, foreground: Colors.secondaryLabel },
-  retracted: { background: Colors.errorLight, foreground: Colors.systemRed },
-};
-
 export default function MemoryDetailScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const hasSession = useRequireSession();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -132,15 +114,9 @@ export default function MemoryDetailScreen() {
   const handleDelete = () =>
     act('delete', async () => {
       if (!memory) return;
-      const older = memory.replaced.length;
       const confirmed = await confirmAsync({
         title: 'Delete this memory?',
-        message:
-          (older
-            ? `This memory and ${older === 1 ? 'the older version' : `${older} older versions`} ` +
-              'it replaced will be deleted, with their history. '
-            : 'This memory and its history will be deleted. ') +
-          "Cooper won't use it again. Your chat messages stay. This can't be undone.",
+        message: "Zoop won't use it again. Your chat messages stay. This can't be undone.",
         confirmText: 'Delete',
         destructive: true,
       });
@@ -164,7 +140,7 @@ export default function MemoryDetailScreen() {
     const saved = await updateMemory(memory.id, body);
     setIsEditing(false);
     if (saved.id !== memory.id) {
-      showToast('Corrected. The old version is kept in its history.');
+      showToast('Saved');
       router.replace({ pathname: '/memories/[id]', params: { id: saved.id } });
       return;
     }
@@ -250,60 +226,7 @@ export default function MemoryDetailScreen() {
             )}
           </ListSection>
 
-          {memory.entities.length ? (
-            <ListSection header="Mentions">
-              {memory.entities.map((entity) => (
-                <ListRow
-                  key={entity.entity_id}
-                  leading={<EntityAvatar type={entity.entity_type} name={entity.canonical_name} />}
-                  title={entity.canonical_name}
-                  onPress={() =>
-                    router.push({ pathname: '/people/[id]', params: { id: entity.entity_id } })
-                  }
-                />
-              ))}
-            </ListSection>
-          ) : null}
-
-          {memory.replaced.length ? (
-            <ListSection header="Earlier versions">
-              {memory.replaced.map((version) => (
-                <ListRow
-                  key={version.id}
-                  title={version.content}
-                  subtitle={formatRelativeTime(version.created_at)}
-                  numberOfLines={3}
-                  onPress={() =>
-                    router.push({ pathname: '/memories/[id]', params: { id: version.id } })
-                  }
-                />
-              ))}
-            </ListSection>
-          ) : null}
-
-          <ListSection header="History">
-            <ListRow
-              title={memory.created_by === 'user' ? 'Written' : 'Saved from your chat'}
-              subtitle={formatRelativeTime(memory.created_at)}
-            />
-            {memory.history
-              .filter((event) => event.action !== 'created')
-              .map((event) => (
-                <ListRow
-                  key={event.id}
-                  title={historyText(event)}
-                  subtitle={formatRelativeTime(event.created_at)}
-                  numberOfLines={2}
-                />
-              ))}
-          </ListSection>
-
-          <ListSection
-            footer={
-              memory.status === 'proposed' || memory.status === 'active'
-                ? 'Cooper stops using a memory marked as wrong. You can restore it later.'
-                : undefined
-            }>
+          <ListSection>
             {memory.status === 'proposed' || memory.status === 'active' ? (
               <ListRow
                 title="Mark as wrong"
@@ -341,7 +264,6 @@ export default function MemoryDetailScreen() {
             memory_type: memory.memory_type,
             sensitive: memory.sensitive,
           }}
-          hint="Changing the words saves a new version; the old one stays in the history."
           onClose={() => setIsEditing(false)}
           onSubmit={handleEditSubmit}
         />
@@ -365,14 +287,13 @@ function MemorySummary({
   onEdit: () => void;
   onOpenNewer: (newerId: string) => void;
 }) {
+  const styles = useStyles();
   const isLive = memory.status === 'proposed' || memory.status === 'active';
-  const kind = memoryKind(memory.memory_type);
-  const tag = STATUS_COLORS[memory.status];
   const note =
     memory.status === 'proposed'
-      ? "Cooper saved this from your chat. Accept it if it's right."
+      ? "Zoop saved this from your chat. Accept it if it's right."
       : memory.status === 'retracted'
-        ? "You marked this as wrong, so Cooper doesn't use it."
+        ? "You marked this as wrong, so Zoop doesn't use it."
         : memory.status === 'superseded'
           ? 'A newer memory replaced this one.'
           : null;
@@ -381,33 +302,13 @@ function MemorySummary({
 
   return (
     <Card style={styles.summary}>
-      <View style={styles.summaryTop}>
-        <IconTile icon={kind.icon} color={kind.color} size={26} />
-        <AppText variant="subheadline" weight="600" style={styles.flexShrink} numberOfLines={1}>
-          {memoryTypeLabel(memory.memory_type)}
-        </AppText>
-        <View style={[styles.tag, { backgroundColor: tag.background }]}>
-          <AppText variant="caption1" weight="600" color={tag.foreground}>
-            {memoryStatusLabel(memory.status)}
-          </AppText>
-        </View>
-        {memory.sensitive ? (
-          <View style={styles.sensitive}>
-            <HugeiconsIcon icon={LockIcon} size={12} color={Colors.secondaryLabel} strokeWidth={2} />
-            <AppText variant="caption1" weight="600" color="secondary">
-              Sensitive
-            </AppText>
-          </View>
-        ) : null}
-      </View>
-
       <AppText variant="title3" selectable style={styles.memoryText}>
-        {memory.content}
+        {memory.display_text ?? memory.content}
       </AppText>
 
       {memory.sensitive ? (
         <AppText variant="footnote" color="secondary" style={styles.note}>
-          Only you see this. Cooper never uses sensitive memories.
+          Only you see this. Zoop never uses sensitive memories.
         </AppText>
       ) : null}
       {note ? (
@@ -459,6 +360,7 @@ function MemorySummary({
 
 /** A message the memory rests on: the words quoted, the message, and when it was said. */
 function SourceCell({ source }: { source: MemorySource }) {
+  const styles = useStyles();
   const threadId = source.thread_id;
   const body = (
     <>
@@ -495,7 +397,7 @@ function SourceCell({ source }: { source: MemorySource }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -560,4 +462,4 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 2,
   },
-});
+}));

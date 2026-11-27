@@ -1,6 +1,8 @@
 """Turns service results of the assistant app into API responses."""
 
 from collections.abc import Sequence
+from datetime import datetime
+from typing import Final
 from zoneinfo import ZoneInfo
 
 from app.domain.enums import (
@@ -12,6 +14,9 @@ from app.domain.enums import (
     ScheduleStatus,
     Weekday,
 )
+from app.domain.persona import Persona
+from app.domain.skills import Skill, active_slug
+from app.domain.tool_catalog import find_tool
 from app.models.app_user import AppUser
 from app.models.chat_message import ChatMessage
 from app.models.chat_thread import ChatThread
@@ -25,10 +30,13 @@ from app.schemas.app import (
     ErrorEvent,
     FinalEvent,
     MeResponse,
+    PersonaBody,
     SavedMemoryResponse,
     ScheduleResponse,
     ScheduleRunResponse,
+    SkillResponse,
     TextDeltaEvent,
+    ThreadPreview,
     ThreadResponse,
     ToolActionResponse,
     ToolResponse,
@@ -50,10 +58,13 @@ from app.services.assistant.context import (
     TurnFinished,
     TurnStarted,
 )
-from app.services.chat import SavedMemory
+from app.services.chat import SavedMemory, ThreadListing
+from app.services.schedule_runs import rule_of
 from app.services.schedules import ActivityEntry
 from app.services.tool_connections import ToolView
 from app.services.usage import UsageHistory, UsageReport
+
+_UPCOMING_RUNS: Final = 8
 
 
 def to_usage_history_response(history: UsageHistory) -> UsageHistoryResponse:
@@ -77,15 +88,17 @@ def to_usage_history_response(history: UsageHistory) -> UsageHistoryResponse:
     )
 
 
-def to_me_response(user: AppUser) -> MeResponse:
+def to_me_response(user: AppUser, *, is_owner: bool = False) -> MeResponse:
     return MeResponse(
         id=user.id,
         email=user.email,
         display_name=user.display_name,
+        is_owner=is_owner,
         assistant_name=user.assistant_name,
         assistant_subtitle=user.assistant_subtitle,
         assistant_icon=user.assistant_icon,
         assistant_color=user.assistant_color,
+        persona=PersonaBody.model_validate(Persona.from_json(user.persona).to_json()),
         notifications_enabled=user.notifications_enabled,
         memory_capture_enabled=user.memory_capture_enabled,
         timezone=user.timezone,
@@ -136,8 +149,43 @@ def to_activity_response(entry: ActivityEntry) -> ActivityItemResponse:
     )
 
 
-def to_thread_response(thread: ChatThread) -> ThreadResponse:
-    return ThreadResponse.model_validate(thread)
+def to_thread_response(thread: ChatThread, now: datetime) -> ThreadResponse:
+    response = ThreadResponse.model_validate(thread)
+    response.active_skill = active_slug(thread.active_skill, thread.active_skill_until, now)
+    return response
+
+
+_PREVIEW_CHARS = 140
+
+
+def to_thread_listing_response(listing: ThreadListing, now: datetime) -> ThreadResponse:
+    response = to_thread_response(listing.thread, now)
+    response.message_count = listing.message_count
+    latest = listing.latest
+    if latest is not None:
+        content = latest.content
+        # A routine's result is stored under a heading; the list shows what it found.
+        if content.startswith("Scheduled task ") and "\n\n" in content:
+            content = content.split("\n\n", 1)[1]
+        text = " ".join(content.split())
+        if len(text) > _PREVIEW_CHARS:
+            text = text[: _PREVIEW_CHARS - 1].rstrip() + "…"
+        response.last_message = ThreadPreview(
+            role=ChatRole(latest.role), text=text, created_at=latest.created_at
+        )
+    return response
+
+
+def to_skill_response(skill: Skill) -> SkillResponse:
+    return SkillResponse(
+        slug=skill.slug,
+        title=skill.title,
+        tagline=skill.tagline,
+        icon=skill.icon,
+        placeholder=skill.placeholder,
+        examples=list(skill.examples),
+        apps=[spec.name for slug in skill.apps if (spec := find_tool(slug)) is not None],
+    )
 
 
 def to_message_response(
@@ -181,6 +229,20 @@ def to_stream_event(event: TurnEvent) -> TurnStreamEvent:
             return ErrorEvent(error_code=code, message=text)
 
 
+def _upcoming_runs(task: ScheduledTask) -> list[datetime]:
+    """The next few runs, so the phone can alert even if it is not opened in between."""
+    if task.next_run_at is None or task.status != ScheduleStatus.ACTIVE.value:
+        return []
+    rule = rule_of(task)
+    runs = [task.next_run_at]
+    while len(runs) < _UPCOMING_RUNS:
+        following = rule.next_after(runs[-1])
+        if following is None:
+            break
+        runs.append(following)
+    return runs
+
+
 def to_schedule_response(task: ScheduledTask, run_count: int) -> ScheduleResponse:
     return ScheduleResponse(
         id=task.id,
@@ -198,6 +260,7 @@ def to_schedule_response(task: ScheduledTask, run_count: int) -> ScheduleRespons
         delivery_target=task.delivery_target,
         status=ScheduleStatus(task.status),
         next_run_at=task.next_run_at,
+        upcoming_runs=_upcoming_runs(task),
         next_run_local=(
             f"{task.next_run_at.astimezone(ZoneInfo(task.timezone)):%Y-%m-%dT%H:%M}"
             if task.next_run_at is not None

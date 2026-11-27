@@ -39,13 +39,13 @@ describe('buildTranscript', () => {
         }),
         message('assistant', '   '),
       ],
-      'Cooper'
+      'Zoop'
     );
 
     expect(transcript).toBe('You: [Attached: invoice.pdf]');
   });
 
   it('is empty for a thread without messages', () => {
-    expect(buildTranscript([], 'Cooper')).toBe('');
+    expect(buildTranscript([], 'Zoop')).toBe('');
   });
 });

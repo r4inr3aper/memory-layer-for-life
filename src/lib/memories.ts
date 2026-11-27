@@ -123,11 +123,11 @@ export function historyText(event: MemoryEvent): string {
   switch (event.action) {
     case 'created':
       return details.processing_run_id
-        ? 'You saved it from a message Cooper held back'
+        ? 'You saved it from a message Zoop held back'
         : 'You wrote it';
     case 'accepted':
       // The pipeline accepts what it is sure of: confident, not sensitive, your own words.
-      return details.by === 'pipeline' ? 'Saved on its own: Cooper was sure' : 'You accepted it';
+      return details.by === 'pipeline' ? 'Saved on its own: Zoop was sure' : 'You accepted it';
     case 'retracted':
       return 'You marked it as wrong';
     case 'restored':
@@ -170,8 +170,8 @@ export function suggestionText(kind: SuggestionKind): string {
 
 export function heldBackReasonText(reason: HeldBack['reason']): string {
   return reason === 'unclear'
-    ? "Cooper wasn't sure there was anything to remember here."
-    : "Cooper couldn't read this one reliably.";
+    ? "Zoop wasn't sure there was anything to remember here."
+    : "Zoop couldn't read this one reliably.";
 }
 
 /** What to prefill when saving a held-back message as a memory: its text, trimmed. */
@@ -186,7 +186,7 @@ export function heldBackDraft(heldBack: HeldBack): string {
 /** The editor's problem with a memory's text, or null when it can be saved. */
 export function validateMemoryContent(content: string): string | null {
   const text = content.trim();
-  if (!text) return 'Write what Cooper should remember.';
+  if (!text) return 'Write what Zoop should remember.';
   if (text.length > MEMORY_CONTENT_MAX_LENGTH) {
     return `Keep it under ${MEMORY_CONTENT_MAX_LENGTH} characters.`;
   }

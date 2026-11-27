@@ -17,9 +17,10 @@ import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'rea
 import Animated from 'react-native-reanimated';
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
 import { ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline, Radius, ScreenMargin, continuous } from '@/constants/theme';
 import { AppText } from './AppText';
+import { Hues } from '@/constants/colors';
 
 const ROW_PADDING = 16;
 const TILE_SIZE = 30;
@@ -31,21 +32,34 @@ export interface ListSectionProps {
   header?: string;
   /** A small action at the right of the header, such as "See all". */
   headerAction?: React.ReactNode;
+  /** A dot of colour before the header, tying the section to a tile above it. */
+  accent?: string;
   footer?: React.ReactNode;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }
 
-export function ListSection({ header, headerAction, footer, children, style }: ListSectionProps) {
+export function ListSection({
+  header,
+  headerAction,
+  accent,
+  footer,
+  children,
+  style,
+}: ListSectionProps) {
+  const styles = useStyles();
   const rows = Children.toArray(children).filter(isValidElement);
   return (
     <View style={[styles.section, style]}>
       {header || headerAction ? (
         <View style={styles.headerRow}>
           {header ? (
-            <AppText variant="footnote" color="secondary" style={styles.header}>
-              {header.toUpperCase()}
-            </AppText>
+            <View style={styles.headerLabel}>
+              {accent ? <View style={[styles.accent, { backgroundColor: accent }]} /> : null}
+              <AppText variant="footnote" color="secondary" style={styles.header}>
+                {header.toUpperCase()}
+              </AppText>
+            </View>
           ) : (
             <View />
           )}
@@ -93,7 +107,9 @@ export interface IconTileProps {
 }
 
 /** A white glyph on a colored rounded square, as Settings marks each row. */
-export function IconTile({ icon, color = Colors.systemBlue, size = TILE_SIZE }: IconTileProps) {
+export function IconTile({ icon, color = Hues.blue, size = TILE_SIZE }: IconTileProps) {
+  const styles = useStyles();
+  const Colors = usePalette();
   return (
     <View
       style={[
@@ -126,6 +142,8 @@ export interface ListRowProps {
   action?: boolean;
   disabled?: boolean;
   numberOfLines?: number;
+  /** How many lines the subtitle may take; advice that must be read whole takes more. */
+  subtitleLines?: number;
   /** The subtitle's color when it is a status (a failure in red); gray by default. */
   subtitleColor?: string;
   /** For a row in a list of choices: announced as selected. */
@@ -151,6 +169,7 @@ export function ListRow({
   action = false,
   disabled = false,
   numberOfLines = 1,
+  subtitleLines = 2,
   subtitleColor,
   selected,
   expanded,
@@ -158,6 +177,8 @@ export function ListRow({
   accessibilityHint,
   testID,
 }: ListRowProps) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const [pressed, setPressed] = useState(false);
   const pressable = Boolean(onPress || onLongPress) && !disabled;
   const resolvedAccessory = accessory ?? (onPress && !action ? 'chevron' : 'none');
@@ -176,7 +197,7 @@ export function ListRow({
           {title}
         </AppText>
         {subtitle ? (
-          <AppText variant="footnote" color={subtitleColor ?? 'secondary'} numberOfLines={2}>
+          <AppText variant="footnote" color={subtitleColor ?? 'secondary'} numberOfLines={subtitleLines}>
             {subtitle}
           </AppText>
         ) : null}
@@ -222,7 +243,7 @@ export function ListRow({
 }
 
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   section: {
     marginHorizontal: ScreenMargin,
     marginBottom: 28,
@@ -236,6 +257,16 @@ const styles = StyleSheet.create({
   },
   header: {
     letterSpacing: 0.2,
+  },
+  headerLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  accent: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   group: {
     backgroundColor: Colors.secondaryGroupedBackground,
@@ -289,4 +320,4 @@ const styles = StyleSheet.create({
   value: {
     maxWidth: '45%',
   },
-});
+}));

@@ -5,12 +5,14 @@ from app.services.assistant.prompts import Capabilities, chat_instructions, sche
 EVERYTHING = Capabilities(browser=True, apps=True, memories=True)
 
 
-def test_chats_can_browse_connect_apps_and_ask_for_confirmation() -> None:
+def test_chats_can_browse_connect_apps_and_know_a_change_waits_for_a_tap() -> None:
     text = chat_instructions(EVERYTHING)
 
     assert "browse_web" in text
     assert "connect_app" in text
-    assert "wait for the user to confirm" in text
+    assert "only their tap on Approve runs it" in text
+    assert "never say or imply it is done" in text
+    assert "confirmed=true" not in text
 
 
 def test_scheduled_runs_are_never_told_to_browse_even_when_a_browser_is_configured() -> None:

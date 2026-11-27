@@ -1,123 +1,170 @@
 /**
- * SettingsMenuModal Component
- *
- * An iOS pull-down menu anchored to the header's "…" button. It grows out of the button
- * (scale from 95% at its top-right corner, with a fade) and lists, in groups:
- * 1. Edit Mascot & Avatar, Rename Agent
- * 2. Share Chat, Clear Messages
- * 3. Delete Chat (destructive; side chats only, the main chat can only be cleared)
- *
- * The chat actions appear only while a chat is open on screen: they act on that chat, and
- * the header is shared by every tab.
+ * The header's "⋯" menu: an iOS pull-down menu anchored to the button. It is built once and
+ * only revealed, over the tabs rather than in a native modal window, so a tap opens it in
+ * the same frame. It grows out of the button (from 95% at its top-right corner, with a fade)
+ * and lists, in groups:
+ * 1. New chat
+ * 2. On Chat: Share this chat, Clear it, Delete it (not the Zoop chat)
+ * 3. Your story, Memories, and the owner's console for the owner
+ * 4. Settings
  */
 
-import React from 'react';
-import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Keyframe } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
 import {
-  Edit01Icon,
+  Brain01Icon,
+  BubbleChatAddIcon,
+  Crown02Icon,
   Delete02Icon,
-  Share01Icon,
-  SparklesIcon,
   RefreshIcon,
+  Edit02Icon,
+  Settings01Icon,
+  SparklesIcon,
+  Share01Icon,
 } from '@hugeicons/core-free-icons';
-import { Colors } from '@/constants/colors';
-import { Elevation, Hairline, Motion, Radius, continuous } from '@/constants/theme';
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native';
+import React, { useEffect } from 'react';
+import { BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { AppText } from '@/components/ui/AppText';
+import { Elevation, Hairline, Motion, Radius, continuous } from '@/constants/theme';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
+import { haptic } from '@/lib/haptics';
 
-// iOS cannot present an alert, share sheet, or another modal while this one is still
-// fading out, so actions start once it has closed.
-const AFTER_CLOSE_DELAY_MS = Platform.OS === 'ios' ? 350 : 0;
-
-// Built once: the menu grows from its anchor, never from nothing.
-const MENU_ENTER = new Keyframe({
-  0: { opacity: 0, transform: [{ scale: 0.95 }] },
-  100: { opacity: 1, transform: [{ scale: 1 }], easing: Motion.easeOut },
-}).duration(200);
+// iOS cannot present an alert or a share sheet while a touch is still settling; the action
+// starts on the next frame instead.
+const AFTER_CLOSE_DELAY_MS = Platform.OS === 'ios' ? 60 : 0;
+const ENTER_MS = 180;
+const LEAVE_MS = 120;
 
 export interface SettingsMenuModalProps {
-  /** Visibility state of the dropdown overlay */
   visible: boolean;
-  /** Whether a chat is open on screen, so Share, Clear, and Delete have one to act on */
+  /** Whether the chat is on screen, so the chat actions have a chat to act on */
   showChatActions?: boolean;
-  /** Whether the open chat can be deleted (side chats only) */
+  /** Whether the open chat can be deleted (any but the Zoop chat) */
   canDeleteChat?: boolean;
-  /** Callback fired to close the dropdown menu */
+  /** Distance from the top of its container to just under the header's buttons */
+  top: number;
   onClose: () => void;
-  /** Callback to launch the agent customization modal */
-  onEditAvatar: () => void;
-  /** Callback to launch agent rename */
-  onRename: () => void;
-  /** Callback to reset conversation messages */
+  onNewChat: () => void;
+  onOpenSettings: () => void;
+  onOpenMemories: () => void;
+  onOpenStory: () => void;
+  onOpenYourZoop: () => void;
+  /** Set only for the owner of the app. */
+  onOpenOwner?: () => void;
   onClearChat: () => void;
-  /** Destructive callback to wipe active session */
-  onDeleteChat: () => void;
-  /** Callback to export or share conversation transcript */
   onShareChat?: () => void;
+  onDeleteChat?: () => void;
 }
 
 export const SettingsMenuModal: React.FC<SettingsMenuModalProps> = ({
   visible,
   showChatActions = false,
   canDeleteChat = false,
+  top,
   onClose,
-  onEditAvatar,
-  onRename,
+  onNewChat,
+  onOpenSettings,
+  onOpenMemories,
+  onOpenStory,
+  onOpenYourZoop,
+  onOpenOwner,
   onClearChat,
-  onDeleteChat,
   onShareChat,
+  onDeleteChat,
 }) => {
-  const insets = useSafeAreaInsets();
+  const styles = useStyles();
+  const reduceMotion = useReducedMotion();
+  const shown = useSharedValue(0);
+
+  useEffect(() => {
+    shown.set(
+      withTiming(visible ? 1 : 0, {
+        duration: visible ? ENTER_MS : LEAVE_MS,
+        easing: Motion.easeOut,
+      })
+    );
+  }, [visible, shown]);
+
+  // Android's back button closes the menu first.
+  useEffect(() => {
+    if (!visible) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [visible, onClose]);
+
+  const menuStyle = useAnimatedStyle(() => {
+    const progress = shown.get();
+    return {
+      opacity: progress,
+      transform: reduceMotion ? [] : [{ scale: 0.95 + 0.05 * progress }],
+    };
+  });
 
   const closeThen = (action?: () => void) => () => {
+    haptic.light();
     onClose();
-    if (action) {
-      setTimeout(action, AFTER_CLOSE_DELAY_MS);
-    }
+    if (action) setTimeout(action, AFTER_CLOSE_DELAY_MS);
   };
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={onClose}>
+    <View
+      style={StyleSheet.absoluteFill}
+      pointerEvents={visible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
       <Pressable
-        style={[styles.overlay, { paddingTop: Math.max(insets.top, 12) + 50 }]}
+        style={StyleSheet.absoluteFill}
         onPress={onClose}
-        accessibilityLabel="Close the menu">
-        <Animated.View entering={MENU_ENTER} style={[styles.menu, continuous]}>
-          <Pressable>
-            <MenuItem label="Edit Mascot & Avatar" icon={SparklesIcon} onPress={closeThen(onEditAvatar)} />
-            <MenuSeparator />
-            <MenuItem label="Rename Agent" icon={Edit01Icon} onPress={closeThen(onRename)} />
+        accessible={visible}
+        accessibilityLabel="Close the menu"
+      />
+      <Animated.View style={[styles.menu, continuous, { top }, menuStyle]}>
+        <MenuItem label="New chat" icon={BubbleChatAddIcon} onPress={closeThen(onNewChat)} />
 
-            {showChatActions ? (
+        {showChatActions ? (
+          <>
+            <View style={styles.groupGap} />
+            <MenuItem label="Share this chat" icon={Share01Icon} onPress={closeThen(onShareChat)} />
+            <MenuSeparator />
+            <MenuItem label="Clear messages" icon={RefreshIcon} onPress={closeThen(onClearChat)} />
+            {canDeleteChat ? (
               <>
-                <View style={styles.groupGap} />
-                <MenuItem label="Share Chat" icon={Share01Icon} onPress={closeThen(onShareChat)} />
                 <MenuSeparator />
-                <MenuItem label="Clear Messages" icon={RefreshIcon} onPress={closeThen(onClearChat)} />
-                {canDeleteChat ? (
-                  <>
-                    <View style={styles.groupGap} />
-                    <MenuItem
-                      label="Delete Chat"
-                      icon={Delete02Icon}
-                      destructive
-                      onPress={closeThen(onDeleteChat)}
-                    />
-                  </>
-                ) : null}
+                <MenuItem
+                  label="Delete this chat"
+                  icon={Delete02Icon}
+                  destructive
+                  onPress={closeThen(onDeleteChat)}
+                />
               </>
             ) : null}
-          </Pressable>
-        </Animated.View>
-      </Pressable>
-    </Modal>
+          </>
+        ) : null}
+
+        <View style={styles.groupGap} />
+        <MenuItem label="Your Zoop" icon={Edit02Icon} onPress={closeThen(onOpenYourZoop)} />
+        <MenuItem label="Your story" icon={SparklesIcon} onPress={closeThen(onOpenStory)} />
+        <MenuSeparator />
+        <MenuItem label="Memories" icon={Brain01Icon} onPress={closeThen(onOpenMemories)} />
+
+        <View style={styles.groupGap} />
+        {onOpenOwner ? (
+          <>
+            <MenuItem label="Owner console" icon={Crown02Icon} onPress={closeThen(onOpenOwner)} />
+            <MenuSeparator />
+          </>
+        ) : null}
+        <MenuItem label="Settings" icon={Settings01Icon} onPress={closeThen(onOpenSettings)} />
+      </Animated.View>
+    </View>
   );
 };
 
@@ -133,6 +180,8 @@ function MenuItem({
   destructive?: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const color = destructive ? Colors.systemRed : Colors.label;
   return (
     <Pressable
@@ -149,20 +198,17 @@ function MenuItem({
 }
 
 function MenuSeparator() {
+  const styles = useStyles();
   return <View style={styles.separator} />;
 }
 
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'transparent',
-    alignItems: 'flex-end',
-    paddingRight: 12,
-  },
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   menu: {
+    position: 'absolute',
+    right: 12,
     width: 250,
     borderRadius: Radius.md + 2,
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.elevatedBackground,
     overflow: 'hidden',
     transformOrigin: 'top right',
     ...Elevation.floating,
@@ -175,7 +221,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 11,
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.elevatedBackground,
   },
   itemPressed: {
     backgroundColor: Colors.cellPressed,
@@ -189,6 +235,6 @@ const styles = StyleSheet.create({
     height: 8,
     backgroundColor: Colors.systemGray6,
   },
-});
+}));
 
 export default SettingsMenuModal;

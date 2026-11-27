@@ -6,7 +6,7 @@
  */
 
 import { AppText, Button, Card } from "@/components/ui";
-import { Colors } from "@/constants/colors";
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { ChatBrowserPreviewData } from "@/types";
 
 import * as WebBrowser from "expo-web-browser";
@@ -27,6 +27,8 @@ const STATUS_TEXT: Record<ChatBrowserPreviewData["status"], string> = {
 export function ChatBrowserPreview({
     browserPreview,
 }: ChatBrowserPreviewProps) {
+  const styles = useStyles();
+  const Colors = usePalette();
     const liveViewUrl = browserPreview.live_view_url;
     // The live view only works while the cloud browser session is open.
     const isLive =
@@ -86,9 +88,9 @@ export function ChatBrowserPreview({
     );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
     card: {
-        backgroundColor: Colors.groupedBackground,
+        backgroundColor: Colors.chatCard,
     },
     liveCard: {
         padding: 0,
@@ -96,7 +98,7 @@ const styles = StyleSheet.create({
     },
     browserPreviewFrame: {
         height: 220,
-        backgroundColor: Colors.systemBackground,
+        backgroundColor: Colors.chatCardRaised,
     },
     browserPreviewLoading: {
         position: "absolute",
@@ -106,7 +108,7 @@ const styles = StyleSheet.create({
         left: 0,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: Colors.systemBackground,
+        backgroundColor: Colors.chatCardRaised,
     },
     footer: {
         padding: 12,
@@ -121,4 +123,4 @@ const styles = StyleSheet.create({
     statusText: {
         flexShrink: 1,
     },
-});
+}));

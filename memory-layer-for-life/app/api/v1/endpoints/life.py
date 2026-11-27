@@ -142,4 +142,9 @@ async def get_today(principal: PrincipalDep, today: TodayServiceDep) -> TodayRes
         resurface=to_memory_response(view.resurface) if view.resurface is not None else None,
         to_confirm=[to_memory_response(item) for item in view.to_confirm],
         review_count=view.review_count,
+        on_your_mind=[to_memory_response(item) for item in view.on_your_mind],
+        past_you=to_memory_response(view.past_you) if view.past_you is not None else None,
+        decision_check=to_memory_response(view.decision_check)
+        if view.decision_check is not None
+        else None,
     )

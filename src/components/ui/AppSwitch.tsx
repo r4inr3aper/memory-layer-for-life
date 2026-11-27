@@ -14,7 +14,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { Colors } from '@/constants/colors';
+import { makeStyles } from '@/context/ThemeContext';
 import { Elevation, Motion } from '@/constants/theme';
 import { haptic } from '@/lib/haptics';
 
@@ -38,6 +38,7 @@ export function AppSwitch({
   accessibilityLabel,
   accessibilityHint,
 }: AppSwitchProps) {
+  const styles = useStyles();
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(value ? 1 : 0);
 
@@ -75,7 +76,7 @@ export function AppSwitch({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   track: {
     width: TRACK_WIDTH,
     height: TRACK_HEIGHT,
@@ -99,6 +100,6 @@ const styles = StyleSheet.create({
   disabled: {
     opacity: 0.4,
   },
-});
+}));
 
 export default AppSwitch;

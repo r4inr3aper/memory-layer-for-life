@@ -55,6 +55,10 @@ class Insight:
     target_id: uuid.UUID | None = None
     # Larger first in the list.
     weight: float = 0.0
+    # Who it is about, and for people.quiet for how long, as data rather than as words in
+    # the title.
+    person_name: str | None = None
+    quiet_weeks: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +189,7 @@ def people_insights(mentions: Sequence[Mention], now: datetime, today: date) -> 
                 target=InsightTarget.PERSON,
                 target_id=top[0][0],
                 weight=1.0,
+                person_name=top[0][1][0].entity_name,
             )
         )
     for entity_id, group in earlier.items():
@@ -203,6 +208,8 @@ def people_insights(mentions: Sequence[Mention], now: datetime, today: date) -> 
                 target=InsightTarget.PERSON,
                 target_id=entity_id,
                 weight=1.5 + min(len(group), 10) / 10,
+                person_name=name,
+                quiet_weeks=weeks,
             )
         )
     return insights
@@ -262,7 +269,7 @@ def goal_insights(goals: Sequence[OpenGoal], now: datetime, today: date) -> list
                 key=f"goal.quiet:{goal.memory_id}:{_month(today)}",
                 kind=InsightKind.GOAL_QUIET,
                 title=f"“{goal.content}” has been quiet for {idle.days // 7} weeks",
-                body="Still a goal? Mark it done, drop it, or tell Cooper what's next.",
+                body="Still a goal? Mark it done, drop it, or tell Zoop what's next.",
                 memory_ids=(goal.memory_id,),
                 target=InsightTarget.MEMORY,
                 target_id=goal.memory_id,
@@ -296,6 +303,7 @@ def theme_insights(mentions: Sequence[Mention], now: datetime, today: date) -> l
                 target=InsightTarget.PERSON,
                 target_id=entity_id,
                 weight=0.8 + len(group) / 10,
+                person_name=name,
             )
         )
     return insights

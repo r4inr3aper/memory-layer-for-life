@@ -16,7 +16,7 @@ import { useRouter } from 'expo-router';
 import { HugeiconsIcon } from '@hugeicons/react-native';
 import { MinusSignIcon, PlusSignIcon } from '@hugeicons/core-free-icons';
 import { AppText, BottomSheet, ListRow, ListSection } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline, Radius, continuous } from '@/constants/theme';
 import { showToast } from '@/context/ToastContext';
 import { getErrorMessage, isAbortError } from '@/lib/api/client';
@@ -55,12 +55,20 @@ export interface ScheduleFormModalProps {
   onSaved: (schedule: Schedule) => void;
 }
 
+/** The first few words of the task, as a routine's name. */
+function nameFromTask(task: string): string {
+  const words = task.trim().split(/\s+/).slice(0, 6).join(' ').replace(/[.,;:!?]+$/, '');
+  return words.slice(0, SCHEDULE_TITLE_MAX_LENGTH);
+}
+
 export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
   visible,
   schedule,
   onClose,
   onSaved,
 }) => {
+  const styles = useStyles();
+  const Colors = usePalette();
   const router = useRouter();
   const isEditing = Boolean(schedule);
   const phoneTimezone = deviceTimezone();
@@ -140,7 +148,9 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
       if (!result.ok) return setErrors(result.errors);
       send = () => updateSchedule(schedule.id, result.body);
     } else {
-      const result = validateScheduleForm(values, context);
+      // A name is optional: without one, the first words of the task stand in.
+      const named = values.title.trim() ? values : { ...values, title: nameFromTask(values.task) || 'Routine' };
+      const result = validateScheduleForm(named, context);
       if (!result.ok) return setErrors(result.errors);
       send = () => createSchedule(result.body);
     }
@@ -150,14 +160,14 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
     setIsSaving(true);
     try {
       const saved = await send();
-      showToast(schedule ? 'Schedule updated' : 'Schedule created');
+      showToast(schedule ? 'Routine updated' : 'Routine created');
       onSaved(saved);
       onClose();
     } catch (error) {
       console.error('Failed to save schedule:', error);
       const message = getErrorMessage(
         error,
-        schedule ? 'Could not save the schedule' : 'Could not create the schedule'
+        schedule ? 'Could not save the routine' : 'Could not create the routine'
       );
       setSubmitError(message);
       showToast(message);
@@ -177,7 +187,7 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
       visible={visible}
       onClose={onClose}
       dismissible={!isSaving}
-      title={isEditing ? 'Edit schedule' : 'New schedule'}
+      title={isEditing ? 'Edit routine' : 'New routine'}
       leftAction={{ label: 'Cancel', onPress: handleClose, disabled: isSaving }}
       rightAction={{
         label: isEditing ? 'Save' : 'Create',
@@ -193,37 +203,37 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
         </AppText>
       ) : null}
 
-      <ListSection header="Title" footer={errorFooter(errors.title)}>
+      <ListSection header="What should Zoop do?" footer={errorFooter(errors.task)}>
+        <FieldTextInput
+          value={values.task}
+          onChangeText={(task) => update({ task }, 'task', 'title')}
+          placeholder="Summarize my unread emails and list anything that needs a reply."
+          maxLength={SCHEDULE_TASK_MAX_LENGTH}
+          multiline
+          accessibilityLabel="What should Zoop do?"
+        />
+      </ListSection>
+
+      <ListSection
+        header={isEditing ? 'Name' : 'Name (optional)'}
+        footer={errorFooter(errors.title)}>
         <FieldTextInput
           value={values.title}
           onChangeText={(title) => update({ title }, 'title')}
           placeholder="Morning inbox summary"
           maxLength={SCHEDULE_TITLE_MAX_LENGTH}
           returnKeyType="next"
-          accessibilityLabel="Title"
+          accessibilityLabel="Name"
         />
       </ListSection>
 
-      <ListSection header="Task" footer={errorFooter(errors.task)}>
-        <FieldTextInput
-          value={values.task}
-          onChangeText={(task) => update({ task }, 'task')}
-          placeholder="Summarize my unread emails and list anything that needs a reply."
-          maxLength={SCHEDULE_TASK_MAX_LENGTH}
-          multiline
-          accessibilityLabel="Task"
-        />
-      </ListSection>
-
-      <ListSection header="Repeats">
-        {FREQUENCY_OPTIONS.map((option) => {
-          const selected = values.frequency === option.value;
-          return (
-            <ListRow
+      <ListSection header="How often">
+        <View style={[styles.cell, styles.chips]}>
+          {FREQUENCY_OPTIONS.map((option) => (
+            <ChoiceChip
               key={option.value}
-              title={option.label}
-              accessory={selected ? 'check' : 'none'}
-              accessibilityLabel={selected ? `${option.label}, selected` : option.label}
+              label={option.label}
+              selected={values.frequency === option.value}
               onPress={() =>
                 update(
                   { frequency: option.value },
@@ -234,8 +244,8 @@ export const ScheduleFormModal: React.FC<ScheduleFormModalProps> = ({
                 )
               }
             />
-          );
-        })}
+          ))}
+        </View>
       </ListSection>
 
       {values.frequency === 'weekly' ? (
@@ -437,6 +447,8 @@ function StepperRow({
   onChange: (value: number) => void;
   accessibilityLabel: string;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const step = (next: number) => {
     haptic.selection();
     onChange(Math.min(max, Math.max(min, next)));
@@ -488,7 +500,7 @@ function StepperRow({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   content: {
     paddingBottom: 12,
   },
@@ -554,6 +566,6 @@ const styles = StyleSheet.create({
     height: 18,
     backgroundColor: Colors.separator,
   },
-});
+}));
 
 export default ScheduleFormModal;

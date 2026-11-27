@@ -9,6 +9,8 @@
 * Resurfacing: one idea, intention, or goal noted weeks ago and untouched since, a
   different one each day: "still on?".
 * To confirm: the newest memories the pipeline was unsure of, a few at a time.
+* On your mind: the newest decisions, intentions, ideas, and reflections from the user's
+  own conversations, so the day reflects what they have been talking about.
 
 Ranking is rules over the user's own records, without a model, so it costs nothing and
 never invents a priority.
@@ -35,8 +37,37 @@ RESURFACE_UNTIL: Final = timedelta(days=120)
 RESURFACE_TYPES: Final = frozenset(
     {MemoryType.IDEA, MemoryType.INTENTION, MemoryType.GOAL, MemoryType.PROJECT}
 )
+# Past You: something the user was living through, a while back. Their own words, and
+# never a to-do: this is a moment to look back, with nothing to act on.
+PAST_YOU_AFTER: Final = timedelta(days=30)
+PAST_YOU_UNTIL: Final = timedelta(days=400)
+PAST_YOU_TYPES: Final = frozenset(
+    {MemoryType.REFLECTION, MemoryType.EPISODIC_EVENT, MemoryType.DECISION}
+)
+# A decision old enough to know how it turned out.
+DECISION_CHECK_AFTER: Final = timedelta(days=30)
+DECISION_CHECK_UNTIL: Final = timedelta(days=120)
 # Names shorter than this match too many ordinary words.
 MIN_NAME_CHARS: Final = 3
+# On your mind: what the user has been thinking about lately, in their own conversations.
+# Proposed memories count: nobody reviews a thought before it can be on their mind.
+ON_YOUR_MIND_WINDOW: Final = timedelta(days=45)
+MAX_ON_YOUR_MIND: Final = 3
+ON_YOUR_MIND_TYPES: Final = frozenset(
+    {
+        MemoryType.DECISION,
+        MemoryType.INTENTION,
+        MemoryType.IDEA,
+        MemoryType.GOAL,
+        MemoryType.PROJECT,
+        MemoryType.REFLECTION,
+    }
+)
+# What the pipeline noted about a request to the assistant is not a thought of the user's.
+_NOT_A_THOUGHT: Final = re.compile(
+    r"^(asked|asks|request|requested|instruction|wants the assistant|note referring)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +104,11 @@ def next_actions(candidates: Sequence[ActionCandidate], today: date) -> list[uui
     ]
     ranked.sort()
     return [memory_id for _, _, memory_id in ranked[:MAX_NEXT_ACTIONS]]
+
+
+def is_a_thought(content: str) -> bool:
+    """Whether a memory says what the user thinks, rather than what they asked for."""
+    return _NOT_A_THOUGHT.match(content.strip()) is None
 
 
 def pick_of_the_day(ids: Sequence[uuid.UUID], today: date) -> uuid.UUID | None:

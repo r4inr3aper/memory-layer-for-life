@@ -1,4 +1,4 @@
-"""Life state, reminders, the daily brief, searching chats, and Cooper's list tools,
+"""Life state, reminders, the daily brief, searching chats, and Zoop's list tools,
 against PostgreSQL. The clock starts on Thursday 1 October 2026 at 12:00 UTC, which is
 17:30 in Kolkata, the user's timezone."""
 
@@ -294,12 +294,18 @@ async def test_quiet_hours_silence_the_brief_push_but_not_the_message(
     assert assistant_api.push.sent == []
 
 
-async def test_a_brief_found_hours_late_or_with_nothing_to_say_is_skipped(
-    assistant_api: AssistantHarness,
-) -> None:
+async def test_a_brief_found_hours_late_is_skipped(assistant_api: AssistantHarness) -> None:
     late, _ = await user_in_kolkata(assistant_api, brief_enabled=True, brief_time="08:00")
     await remembered(assistant_api, late, "pay electricity", task("Pay electricity", TODAY))
-    _, quiet_headers = await sign_up(assistant_api, "Eve")
+
+    assert await assistant_api.container.proactive_dispatcher.send_due_briefs() == 0
+    assert await chat_messages(assistant_api, late) == []
+
+
+async def test_a_day_with_nothing_to_say_gets_the_days_fact_and_no_model_writes_it(
+    assistant_api: AssistantHarness,
+) -> None:
+    quiet, quiet_headers = await sign_up(assistant_api, "Eve")
     await patch_json(
         assistant_api,
         f"{API}/me",
@@ -307,8 +313,11 @@ async def test_a_brief_found_hours_late_or_with_nothing_to_say_is_skipped(
         {"timezone": "Asia/Kolkata", "brief_enabled": True, "brief_time": "17:00"},
     )
 
-    assert await assistant_api.container.proactive_dispatcher.send_due_briefs() == 0
-    assert await chat_messages(assistant_api, late) == []
+    assert await assistant_api.container.proactive_dispatcher.send_due_briefs() == 1
+
+    [message] = await chat_messages(assistant_api, quiet)
+    assert message.content.startswith("**Today I learned:** ")
+    assert assistant_api.model.requests == []
 
 
 async def test_the_brief_preview_never_lists_sensitive_items(
@@ -360,6 +369,37 @@ async def test_preferences_are_checked(assistant_api: AssistantHarness) -> None:
 # --- Searching chats -------------------------------------------------------------------
 
 
+async def test_a_found_message_opens_with_what_was_said_around_it(
+    assistant_api: AssistantHarness,
+) -> None:
+    _, headers = await sign_up(assistant_api)
+    thread = await main_thread(assistant_api, headers)
+    for line in ("We land in Lisbon on Friday", "Book the tram tour", "Pack the camera"):
+        assistant_api.model.script(say(f"Noted: {line.lower()}."))
+        await stream(assistant_api, headers, thread, line)
+        assistant_api.clock.advance(minutes=1)
+    found = await post_json(assistant_api, f"{API}/me/messages/search", headers, {"query": "tram"})
+    hit = next(item for item in found["items"] if item["role"] == "user")
+
+    around = await assistant_api.client.get(
+        f"{API}/threads/{thread}/messages/{hit['message_id']}/around",
+        params={"before": 1, "after": 1},
+        headers=headers,
+    )
+    _, stranger = await sign_up(assistant_api, "Eve")
+    theirs = await assistant_api.client.get(
+        f"{API}/threads/{thread}/messages/{hit['message_id']}/around", headers=stranger
+    )
+
+    assert around.status_code == 200, around.text
+    assert [message["content"] for message in around.json()] == [
+        "Noted: we land in lisbon on friday.",
+        "Book the tram tour",
+        "Noted: book the tram tour.",
+    ]
+    assert theirs.status_code == 404
+
+
 async def test_my_chats_can_be_searched(assistant_api: AssistantHarness) -> None:
     _, headers = await sign_up(assistant_api)
     thread = await main_thread(assistant_api, headers)
@@ -381,14 +421,51 @@ async def test_my_chats_can_be_searched(assistant_api: AssistantHarness) -> None
     assert all(hit["thread_id"] == thread for hit in found["items"])
     user_hit = next(hit for hit in found["items"] if hit["role"] == "user")
     assert "<<electricity>>" in user_hit["snippet"]
-    assert user_hit["thread_title"] == "Main Chat"
+    assert user_hit["thread_title"] == "Zoop"
     assert nothing["items"] == []
 
 
-# --- Cooper ----------------------------------------------------------------------------
+# --- Zoop ----------------------------------------------------------------------------
 
 
-async def test_cooper_sets_a_reminder_and_checks_an_item_off(
+async def test_today_shows_what_the_user_has_been_thinking_about(
+    assistant_api: AssistantHarness,
+) -> None:
+    _, headers = await sign_up(assistant_api)
+    for content, kind, sensitive in [
+        ("Leaving my job this spring", "decision", False),
+        ("A private worry", "reflection", True),
+        ("Asked for a movie suggestion", "intention", False),
+        ("Buy milk", "task", False),
+    ]:
+        created = await assistant_api.client.post(
+            MEMORIES,
+            headers=headers,
+            json={"content": content, "memory_type": kind, "sensitive": sensitive},
+        )
+        assert created.status_code == 201, created.text
+
+    today = (await assistant_api.client.get(f"{API}/me/today", headers=headers)).json()
+
+    assert [item["content"] for item in today["on_your_mind"]] == ["Leaving my job this spring"]
+
+
+async def test_something_to_do_said_in_chat_lands_on_the_to_do_list(
+    assistant_api: AssistantHarness,
+) -> None:
+    _, headers = await sign_up(assistant_api)
+    thread = await main_thread(assistant_api, headers)
+    assistant_api.model.script(call("add_to_do", {"text": "Call the dentist"}), say("Added."))
+
+    await stream(assistant_api, headers, thread, "I need to call the dentist")
+
+    life = (await assistant_api.client.get(f"{API}/me/life", headers=headers)).json()
+    assert [item["content"] for item in life["someday"]] == ["Call the dentist"]
+    schedules = (await assistant_api.client.get(f"{API}/schedules", headers=headers)).json()
+    assert schedules["items"] == []
+
+
+async def test_zoop_sets_a_reminder_and_checks_an_item_off(
     assistant_api: AssistantHarness,
 ) -> None:
     principal, headers = await user_in_kolkata(assistant_api)
@@ -427,7 +504,7 @@ async def test_cooper_sets_a_reminder_and_checks_an_item_off(
     assert (item["close_reason"], item["remind_at"]) == ("done", None)
 
 
-async def test_cooper_never_sees_sensitive_items_on_the_list(
+async def test_zoop_never_sees_sensitive_items_on_the_list(
     assistant_api: AssistantHarness,
 ) -> None:
     principal, headers = await user_in_kolkata(assistant_api)

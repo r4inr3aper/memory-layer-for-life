@@ -1,1 +1,1 @@
-"""Cooper, the assistant: prompts, tools, and the tool-use loop."""
+"""Zoop, the assistant: prompts, tools, and the tool-use loop."""

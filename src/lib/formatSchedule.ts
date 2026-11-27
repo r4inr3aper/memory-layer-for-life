@@ -138,3 +138,28 @@ function sameDays(a: readonly Weekday[], b: readonly Weekday[]): boolean {
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
+
+/** "8:00" and "AM" for 08:00, or "20:00" and "" on a 24-hour phone. */
+export function bigTime(localTime: string): { time: string; suffix: string } {
+  const [hour, minute] = localTime.split(':').map(Number);
+  const date = new Date();
+  date.setHours(hour, minute, 0, 0);
+  const shown = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const match = /^(.*?)\s?([AaPp]\.?\s?[Mm]\.?)$/.exec(shown);
+  return match ? { time: match[1], suffix: match[2].replace(/\./g, '').toUpperCase() } : { time: shown, suffix: '' };
+}
+
+/** "Today 8:00 AM", "Tomorrow 8:00 AM", or "Mon 8:00 AM", short enough for one line. */
+export function nextRunShort(local: string): string {
+  const [day, clock = '00:00'] = local.split('T');
+  const [year, month, date] = day.split('-').map(Number);
+  const [hour, minute] = clock.split(':').map(Number);
+  const when = new Date(year, month - 1, date, hour, minute);
+  const time = when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((startOfDay(when) - startOfDay(new Date())) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Tomorrow ${time}`;
+  const name = when.toLocaleDateString([], days > 0 && days < 7 ? { weekday: 'short' } : { day: 'numeric', month: 'short' });
+  return `${name} ${time}`;
+}

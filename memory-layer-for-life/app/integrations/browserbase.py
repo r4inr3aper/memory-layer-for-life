@@ -6,7 +6,6 @@ the task is done and returns a structured result. While it runs, the session's l
 can be shown to the user, who can also take over, for example to sign in.
 """
 
-
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -34,8 +33,6 @@ _RESULT_SCHEMA: Final = {
 }
 
 
-
-
 @dataclass(frozen=True, slots=True)
 class BrowserRun:
     run_id: str
@@ -46,12 +43,9 @@ class BrowserRun:
     login_required: bool
     error: str | None
 
-
     @property
     def finished(self) -> bool:
         return self.status in TERMINAL_RUN_STATUSES
-
-
 
 
 class BrowserbaseClient:
@@ -60,23 +54,19 @@ class BrowserbaseClient:
         self._api_key = api_key
         self._base_url = base_url
 
-
     async def start_run(self, task: str) -> BrowserRun:
         document = await self._request(
             "POST", "/v1/agents/runs", json={"task": task, "resultSchema": _RESULT_SCHEMA}
         )
         return parse_run(document)
 
-
     async def get_run(self, run_id: str) -> BrowserRun:
         return parse_run(await self._request("GET", f"/v1/agents/runs/{run_id}"))
-
 
     async def stop_run(self, run_id: str) -> None:
         """Ask Browserbase to stop a run, so an abandoned one does not keep a browser (and
         its bill) going. A run that already finished answers 409: nothing to stop."""
         await self._request("POST", f"/v1/agents/runs/{run_id}/stop", accept_statuses={409})
-
 
     async def live_view_url(self, session_id: str) -> str | None:
         document = await self._request("GET", f"/v1/sessions/{session_id}/debug")
@@ -85,7 +75,6 @@ class BrowserbaseClient:
             if isinstance(value, str) and value.startswith("https://"):
                 return value
         return None
-
 
     async def _request(
         self,
@@ -109,7 +98,6 @@ class BrowserbaseClient:
         except httpx.HTTPError as error:
             raise IntegrationError(SERVICE_NAME, "could not be reached.") from error
 
-
         status = response.status_code
         if status in accept_statuses:
             return {}
@@ -127,8 +115,6 @@ class BrowserbaseClient:
         if not isinstance(document, dict):
             raise IntegrationError(SERVICE_NAME, "answered with an unexpected shape.")
         return document
-
-
 
 
 def parse_run(document: dict[str, Any]) -> BrowserRun:
@@ -153,10 +139,5 @@ def parse_run(document: dict[str, Any]) -> BrowserRun:
     )
 
 
-
-
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-

@@ -1,5 +1,6 @@
 """The assistant's Anthropic adapter: streaming, transcript translation, and failures."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -108,7 +109,7 @@ def adapter(
 
 def request(*, tools: list[ToolDefinition] | None = None) -> StepRequest:
     return StepRequest(
-        instructions="be Cooper",
+        instructions="be Zoop",
         context="it is Sunday",
         transcript=[UserText("hi")],
         tools=[TOOL] if tools is None else tools,
@@ -139,7 +140,7 @@ async def test_text_streams_and_the_step_is_returned() -> None:
     kwargs = client.messages.stream.call_args.kwargs
     assert kwargs["system"][0] == {
         "type": "text",
-        "text": "be Cooper",
+        "text": "be Zoop",
         "cache_control": {"type": "ephemeral"},
     }
     assert kwargs["system"][1] == {"type": "text", "text": "it is Sunday"}
@@ -154,6 +155,16 @@ async def test_text_streams_and_the_step_is_returned() -> None:
         LlmCallOrigin.ASSISTANT,
     )
     assert (record.input_tokens, record.cache_read_input_tokens) == (50, 400)
+
+
+async def test_a_skill_sits_between_the_shared_cache_and_the_context() -> None:
+    model, client, _ = adapter(FakeStream(["Hello"], message(text_block("Hello"))))
+
+    await collect(model, replace(request(), skill_instructions="the playbook"))
+
+    system = client.messages.stream.call_args.kwargs["system"]
+    assert [block["text"] for block in system] == ["be Zoop", "the playbook", "it is Sunday"]
+    assert ["cache_control" in block for block in system] == [True, True, False]
 
 
 async def test_tool_calls_are_returned_with_the_raw_content_for_the_next_step() -> None:
@@ -193,10 +204,10 @@ async def test_a_tool_call_cut_off_by_the_limit_never_runs() -> None:
         await collect(model, request())
 
 
-async def test_an_exhausted_context_window_suggests_a_new_chat() -> None:
+async def test_an_exhausted_context_window_suggests_a_shorter_message() -> None:
     model, _, _ = adapter(FakeStream([], message(stop_reason="model_context_window_exceeded")))
 
-    with pytest.raises(AssistantTruncatedError, match="new side chat"):
+    with pytest.raises(AssistantTruncatedError, match="shorter message"):
         await collect(model, request())
 
 

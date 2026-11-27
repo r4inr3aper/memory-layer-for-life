@@ -8,8 +8,10 @@ behind one interface and are tried in order until one answers:
    route to the whole web, and the only one that is both free and unlimited. Public
    SearXNG servers usually switch JSON off and rate-limit visitors, so none is assumed.
 2. **Brave Search API**: optional, used only when a key is configured.
-3. **Wikipedia**: Wikimedia's official search API, no key. It is not the whole web, but it
-   means search always works for factual questions, even before anything is set up.
+3. **Claude's web search tool** (``app.integrations.claude_search``): the whole web with only
+   the Anthropic key the assistant already has, at $0.01 a search.
+4. **Wikipedia**: Wikimedia's official search API, no key. It is not the whole web, but it
+   means search still answers factual questions when everything above is down.
 
 A provider that fails or finds nothing hands over to the next; the answer says which one
 answered. Only documented APIs are used: results are never scraped from a search engine's
@@ -28,9 +30,14 @@ from urllib.parse import quote
 import httpx
 import structlog
 
+from app.domain.brand import PRODUCT_NAME
+
 logger = structlog.get_logger(__name__)
 
-USER_AGENT: Final = "MuseAssistant/1.0 (assistant web search)"
+# Wikimedia refuses clients that do not say who they are and how to reach them (403, "please
+# respect our robot policy"), so the agent names the project.
+CONTACT_URL: Final = "https://github.com/r4inr3aper/memory-layer-for-life"
+USER_AGENT: Final = f"{PRODUCT_NAME}Assistant/1.0 ({CONTACT_URL}; assistant web search)"
 MAX_TITLE_CHARS: Final = 160
 MAX_SNIPPET_CHARS: Final = 320
 # What each provider is asked for, whatever the model requested.

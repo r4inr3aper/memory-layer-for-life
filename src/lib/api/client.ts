@@ -8,6 +8,7 @@
 import { env, isApiConfigured } from '@/lib/env';
 import { getAccessToken, supabase } from '@/lib/supabase';
 import type { ApiErrorBody } from '@/lib/api/types';
+import { pathTemplate, track } from '@/lib/analytics';
 
 const API_PREFIX = '/api/v1';
 
@@ -15,7 +16,7 @@ type QueryScalar = string | number | boolean;
 type QueryValue = QueryScalar | readonly QueryScalar[] | null | undefined;
 
 export interface ApiRequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** Serialized as JSON when present. */
   body?: unknown;
   /**
@@ -24,6 +25,8 @@ export interface ApiRequestOptions {
    */
   query?: Record<string, QueryValue>;
   signal?: AbortSignal;
+  /** How long it may take; work that reads the web asks for longer. */
+  timeoutMs?: number;
 }
 
 /**
@@ -44,9 +47,88 @@ export class ApiError extends Error {
   }
 }
 
+/** How long a request may take before it counts as failed: a stalled connection on a bad
+ * network must not leave a screen waiting for ever. Long work (a reply) streams elsewhere. */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, query, signal } = options;
+  const startedAt = Date.now();
+  const method = options.method ?? 'GET';
+  try {
+    const result = await sendRequest<T>(path, options);
+    trackRequest(path, method, startedAt, 200, null);
+    onWrite?.(path, method);
+    return result;
+  } catch (error) {
+    // A request the screen cancelled (it went away) is not a failure.
+    if (!isAbortError(error, options.signal)) {
+      trackRequest(
+        path,
+        method,
+        startedAt,
+        error instanceof ApiError ? error.status : 0,
+        error instanceof ApiError ? error.code : 'unknown'
+      );
+    }
+    throw error;
+  }
+}
+
+function trackRequest(
+  path: string,
+  method: string,
+  startedAt: number,
+  status: number,
+  errorCode: string | null
+) {
+  track('api_request', {
+    path: pathTemplate(path),
+    method,
+    status,
+    ms: Date.now() - startedAt,
+    ok: errorCode === null,
+    error_code: errorCode,
+  });
+}
+
+type WriteListener = (path: string, method: string) => void;
+let onWrite: WriteListener | null = null;
+
+/** Told after every write the server accepted (`src/lib/sync.ts`). */
+export function setWriteListener(listener: WriteListener | null) {
+  onWrite = listener;
+}
+
+async function sendRequest<T>(path: string, options: ApiRequestOptions): Promise<T> {
+  const { method = 'GET', body, query, signal: callerSignal, timeoutMs = REQUEST_TIMEOUT_MS } = options;
   const url = buildApiUrl(path, query);
+  // Our own signal, aborted by the caller's or by the timeout, whichever comes first.
+  const controller = new AbortController();
+  const signal = controller.signal;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal?.aborted) controller.abort();
+  callerSignal?.addEventListener('abort', onCallerAbort);
+  try {
+    return await sendWith<T>(url, method, body, signal, callerSignal, () => timedOut);
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
+async function sendWith<T>(
+  url: string,
+  method: string,
+  body: unknown,
+  signal: AbortSignal,
+  callerSignal: AbortSignal | undefined,
+  timedOut: () => boolean
+): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...(await authHeaders()),
@@ -64,7 +146,10 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       signal,
     });
   } catch (error) {
-    throw toNetworkError(error, signal);
+    if (timedOut() && !callerSignal?.aborted) {
+      throw new ApiError(0, 'timeout', 'The connection is too slow right now. Try again in a moment.');
+    }
+    throw toNetworkError(error, callerSignal ?? signal);
   }
 
   if (!response.ok) {

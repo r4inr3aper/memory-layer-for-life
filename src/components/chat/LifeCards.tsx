@@ -1,7 +1,7 @@
 /**
  * Life Cards
  *
- * Cards under Cooper's proactive messages, as iOS cards on the white chat (grouped gray,
+ * Cards under Zoop's proactive messages, as iOS cards on the white chat (grouped gray,
  * continuous corners, small capsule buttons):
  *
  * - `ReminderCard`, under a reminder the user set: Done, or snooze for an hour or until
@@ -18,7 +18,7 @@ import { useRouter } from 'expo-router';
 import { Tick02Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react-native';
 import { AppText, Button, Card } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline } from '@/constants/theme';
 import { showToast } from '@/context/ToastContext';
 import { getErrorMessage } from '@/lib/api/client';
@@ -38,6 +38,8 @@ async function attempt(work: () => Promise<string>): Promise<Outcome> {
 }
 
 export function ReminderCard({ note }: { note: ReminderNote }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const router = useRouter();
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [busy, setBusy] = useState(false);
@@ -102,6 +104,8 @@ export function ReminderCard({ note }: { note: ReminderNote }) {
 }
 
 export function BriefCard({ note }: { note: BriefNote }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const router = useRouter();
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -165,6 +169,8 @@ export function BriefCard({ note }: { note: BriefNote }) {
 
 /** What the user chose, in place of the buttons. */
 function OutcomeLine({ label }: { label: string }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   return (
     <View style={styles.outcome}>
       <HugeiconsIcon icon={Tick02Icon} size={16} color={Colors.systemGreen} strokeWidth={2.2} />
@@ -175,9 +181,9 @@ function OutcomeLine({ label }: { label: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   card: {
-    backgroundColor: Colors.groupedBackground,
+    backgroundColor: Colors.chatCard,
     padding: 14,
     gap: 10,
   },
@@ -213,4 +219,4 @@ const styles = StyleSheet.create({
     marginLeft: -4,
     marginVertical: -4,
   },
-});
+}));

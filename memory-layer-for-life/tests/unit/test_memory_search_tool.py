@@ -1,4 +1,4 @@
-"""Cooper's search_memories tool: input checks, the search it asks for, and what the
+"""Zoop's search_memories tool: input checks, the search it asks for, and what the
 model reads back."""
 
 import uuid

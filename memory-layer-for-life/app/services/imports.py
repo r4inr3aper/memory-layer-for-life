@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import Clock, utc_now
 from app.db.base import new_uuid
 from app.db.session import transaction
+from app.domain.conversation import looks_like_secret
 from app.domain.enums import ImportStatus, MessageSource, ProcessingStatus
 from app.domain.errors import InvalidImportError, RecordNotFoundError
 from app.domain.model_catalog import estimate_cost_usd
@@ -51,7 +52,7 @@ from app.services.life_state import user_timezone
 from app.services.processing.extraction import UNIT_TIMEZONE_KEY
 
 MAX_FILE_BYTES: Final = 10 * 1024 * 1024
-MAX_CONVERSATIONS: Final = 300
+MAX_CONVERSATIONS: Final = 600
 # Units per ingestion call; within the ingestion service's batch limit.
 _BATCH: Final = 50
 # What one extraction of a conversation typically reads and writes, for the estimate.
@@ -186,7 +187,9 @@ class ImportService:
             if me not in names:
                 raise InvalidImportError("Choose which person in the chat you are.")
             chat = parse_export(chat_import.content)
-            units = conversations(chat.messages, me=me, since=since, only_mine=only_mine)
+            units = conversations(
+                _without_secrets(chat.messages), me=me, since=since, only_mine=only_mine
+            )
             if not units:
                 raise InvalidImportError("Nothing to import with these choices.")
             # The most recent conversations matter most.
@@ -291,6 +294,11 @@ def _participants(chat: ParsedChat) -> list[Participant]:
         )
         for name, count in chat.participants
     ]
+
+
+def _without_secrets(messages: Sequence[ChatMessage]) -> list[ChatMessage]:
+    """People paste keys and passwords into chats with themselves. They are never stored."""
+    return [message for message in messages if not looks_like_secret(message.text)]
 
 
 def _raw_units(

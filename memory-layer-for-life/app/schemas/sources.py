@@ -22,7 +22,7 @@ class ImportStartRequest(StrictSchema):
         default=True, description="Keep only conversations the user took part in."
     )
     max_conversations: int = Field(
-        default=200, ge=1, le=300, description="The most recent are kept. Each is one extraction."
+        default=200, ge=1, le=600, description="The most recent are kept. Each is one extraction."
     )
 
 

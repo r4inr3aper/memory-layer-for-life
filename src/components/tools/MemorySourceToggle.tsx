@@ -10,7 +10,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { AppSwitch, AppText, ListRow, ListSection } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { usePalette } from '@/context/ThemeContext';
 import { showToast } from '@/context/ToastContext';
 import { getErrorMessage, isAbortError } from '@/lib/api/client';
 import { listSources, setSourceEnabled } from '@/lib/api/sources';
@@ -20,6 +20,7 @@ import { formatRelativeTime } from '@/lib/formatTime';
 export const MEMORY_SOURCE_APPS: readonly string[] = ['googlecalendar'];
 
 export function MemorySourceToggle({ app }: { app: string }) {
+  const Colors = usePalette();
   const [source, setSource] = useState<SourceApp | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -61,7 +62,7 @@ export function MemorySourceToggle({ app }: { app: string }) {
       footer={
         <View style={styles.footer}>
           <AppText variant="footnote" color="secondary">
-            Upcoming events become plans in your To do list, and Cooper knows about them.
+            Upcoming events become plans in your To do list, and Zoop knows about them.
           </AppText>
           {source.error ? (
             <AppText variant="footnote" color="destructive">

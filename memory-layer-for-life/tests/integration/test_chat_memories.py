@@ -37,7 +37,7 @@ def sister_fact(text: str = SISTER) -> Any:
     )
 
 
-async def say_to_cooper(
+async def say_to_zoop(
     harness: AssistantHarness, headers: dict[str, str], text: str, *, timezone: str = "UTC"
 ) -> None:
     harness.model.script(say("Noted."))
@@ -75,7 +75,7 @@ async def test_a_chat_message_becomes_the_user_s_own_memory(
         headers = harness.sign_in(principal)
         harness.extractor.use_script(sister_fact())
 
-        await say_to_cooper(harness, headers, SISTER)
+        await say_to_zoop(harness, headers, SISTER)
         body = await my_memories(harness, headers)
 
     assert body["total"] == 1
@@ -85,7 +85,7 @@ async def test_a_chat_message_becomes_the_user_s_own_memory(
         "semantic_fact",
         "proposed",
     )
-    # Only the user's words were sent to the extractor, never Cooper's reply.
+    # Only the user's words were sent to the extractor, never Zoop's reply.
     [request] = harness.extractor.requests
     assert [message.text for message in request.messages] == [SISTER]
     # The extraction call counts in the user's cost.
@@ -111,7 +111,7 @@ async def test_dates_in_a_message_are_read_in_the_user_s_timezone(
         headers = harness.sign_in(new_principal())
         harness.extractor.use_script(sister_fact())
 
-        await say_to_cooper(harness, headers, SISTER, timezone="Asia/Kolkata")
+        await say_to_zoop(harness, headers, SISTER, timezone="Asia/Kolkata")
 
     [request] = harness.extractor.requests
     assert request.timezone_name == "Asia/Kolkata"
@@ -125,7 +125,7 @@ async def test_the_same_message_is_captured_once(
         principal = new_principal()
         headers = harness.sign_in(principal)
         harness.extractor.use_script(sister_fact())
-        await say_to_cooper(harness, headers, SISTER)
+        await say_to_zoop(harness, headers, SISTER)
         [message] = (
             await harness.client.get(
                 f"{API}/threads/{await main_thread(harness, headers)}/messages", headers=headers
@@ -156,7 +156,7 @@ async def test_short_messages_and_files_alone_are_not_captured(
 ) -> None:
     async with assistant_api_with(MEMORY_CAPTURE_ENABLED=True) as harness:
         headers = harness.sign_in(new_principal())
-        await say_to_cooper(harness, headers, "hi there")
+        await say_to_zoop(harness, headers, "hi there")
 
     assert harness.extractor.call_count == 0
     assert await count(session_factory, RawMessage) == 0
@@ -171,7 +171,7 @@ async def test_a_user_can_turn_capture_off(
         switched = await harness.client.patch(
             f"{API}/me", json={"memory_capture_enabled": False}, headers=headers
         )
-        await say_to_cooper(harness, headers, SISTER)
+        await say_to_zoop(harness, headers, SISTER)
 
     assert switched.json()["memory_capture_enabled"] is False
     assert await count(session_factory, RawMessage) == 0
@@ -183,7 +183,7 @@ async def test_the_operator_can_turn_capture_off_for_everyone(
     headers = assistant_api.sign_in(new_principal())
     me = (await assistant_api.client.get(f"{API}/me", headers=headers)).json()
 
-    await say_to_cooper(assistant_api, headers, SISTER)
+    await say_to_zoop(assistant_api, headers, SISTER)
 
     assert me["memory_capture_enabled"] is True
     assert await count(session_factory, RawMessage) == 0
@@ -197,7 +197,7 @@ async def test_a_failed_extraction_never_reaches_the_chat(
         headers = harness.sign_in(new_principal())
         harness.extractor.use_script(RuntimeError("model down"))
 
-        await say_to_cooper(harness, headers, SISTER)  # asserts the reply was final
+        await say_to_zoop(harness, headers, SISTER)  # asserts the reply was final
         memories = await my_memories(harness, headers)
 
     # The evidence is kept for the pipeline's own retry; no memory was made.
@@ -216,10 +216,10 @@ async def test_namesakes_of_different_users_stay_separate_people(
         first = new_principal("First")
         second = new_principal("Second")
         harness.extractor.use_script(sister_fact())
-        await say_to_cooper(harness, harness.sign_in(first), SISTER)
-        await say_to_cooper(harness, harness.sign_in(second), SISTER)
+        await say_to_zoop(harness, harness.sign_in(first), SISTER)
+        await say_to_zoop(harness, harness.sign_in(second), SISTER)
         harness.extractor.use_script(sister_fact("Priya called me today about Pune"))
-        await say_to_cooper(harness, harness.sign_in(first), "Priya called me today about Pune")
+        await say_to_zoop(harness, harness.sign_in(first), "Priya called me today about Pune")
 
     async with session_factory() as session:
         entities = list(await session.scalars(select(Entity).order_by(Entity.created_at)))
@@ -236,7 +236,7 @@ async def test_each_user_sees_only_their_own_memories(
         owner = harness.sign_in(new_principal("Owner"))
         stranger = harness.sign_in(new_principal("Stranger"))
         harness.extractor.use_script(sister_fact())
-        await say_to_cooper(harness, owner, SISTER)
+        await say_to_zoop(harness, owner, SISTER)
 
         mine = await my_memories(harness, owner)
         theirs = await my_memories(harness, stranger)
@@ -250,7 +250,7 @@ async def test_the_unauthenticated_console_never_shows_users_data(
     async with assistant_api_with(MEMORY_CAPTURE_ENABLED=True) as harness:
         headers = harness.sign_in(new_principal())
         harness.extractor.use_script(sister_fact())
-        await say_to_cooper(harness, headers, SISTER)
+        await say_to_zoop(harness, headers, SISTER)
         [item] = (await my_memories(harness, headers))["items"]
         async with harness.container.session_factory() as session:
             run_id = await session.scalar(select(ProcessingRun.id))
@@ -277,7 +277,7 @@ async def test_deleting_the_account_deletes_its_memories_and_nothing_else(
         principal = new_principal()
         headers = harness.sign_in(principal)
         harness.extractor.use_script(sister_fact())
-        await say_to_cooper(harness, headers, SISTER)
+        await say_to_zoop(harness, headers, SISTER)
         # The operator's own store holds a namesake that must survive.
         [operator_unit] = await harness.container.ingestion_service.ingest(
             [[RawMessageCreate(source=MessageSource.MANUAL_CAPTURE, content=SISTER)]]

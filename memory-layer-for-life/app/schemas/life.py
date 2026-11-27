@@ -107,4 +107,14 @@ class TodayResponse(ResponseSchema):
     to_confirm: list[MemoryResponse] = Field(
         description="The newest memories the pipeline was unsure of, at most three."
     )
+    past_you: MemoryResponse | None = Field(
+        default=None, description="Something the user lived through a while back."
+    )
+    decision_check: MemoryResponse | None = Field(
+        default=None, description="A decision old enough to know how it turned out."
+    )
+    on_your_mind: list[MemoryResponse] = Field(
+        default_factory=list,
+        description="What the user has been thinking about lately, newest first; at most three.",
+    )
     review_count: int = Field(description="Memories made in the last week that wait for review.")

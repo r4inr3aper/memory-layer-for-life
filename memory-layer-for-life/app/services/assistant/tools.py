@@ -28,6 +28,15 @@ import structlog
 from pydantic import Field, ValidationError
 
 from app.core.clock import Clock, utc_now
+from app.db.base import new_uuid
+from app.domain.app_actions import (
+    MAX_HELD_ACTIONS,
+    action_fields,
+    action_title,
+    changes_data,
+    delivery_refusal,
+    draft_refusal,
+)
 from app.domain.enums import LlmCallOrigin, ScheduleDelivery, ScheduleFrequency, Weekday
 from app.domain.errors import (
     AttachmentUnavailableError,
@@ -45,6 +54,7 @@ from app.domain.schedule_rules import (
     parse_local_date,
     parse_local_time,
 )
+from app.domain.skills import SkillCatalog
 from app.domain.tool_catalog import DELIVERY_TOOLKITS, TOOL_CATALOG, find_tool
 from app.integrations.assistant.base import ToolDefinition
 from app.integrations.browserbase import BrowserbaseClient, BrowserRun
@@ -53,6 +63,8 @@ from app.integrations.llm_calls import LlmCallContext
 from app.integrations.web_reader import WebReader
 from app.integrations.web_search import WebSearch
 from app.schemas.message_metadata import (
+    ActionField,
+    AppAction,
     BrowserPreview,
     ConnectLink,
     DraftAttachment,
@@ -66,27 +78,44 @@ from app.services.assistant.context import (
     WritePolicy,
 )
 from app.services.assistant.document_tools import ReadDocumentTool, SearchDocumentsTool
+from app.services.assistant.follow_up_tools import (
+    ListFollowUpsTool,
+    StartFollowUpTool,
+    UpdateFollowUpTool,
+)
+from app.services.assistant.gym_tools import LogWorkoutTool, WorkoutProgressTool
 from app.services.assistant.life_tools import (
+    AddToDoTool,
     CreateReminderTool,
     ListOpenItemsTool,
     UpdateOpenItemTool,
 )
 from app.services.assistant.link_tools import SaveLinkTool
+from app.services.assistant.offer_tools import ReportOfferTool
 from app.services.assistant.prompts import Capabilities
+from app.services.assistant.skill_tools import UseSkillTool
 from app.services.assistant.tool_base import (
     AssistantTool,
     ToolInput,
     ToolOutput,
     invalid_input,
 )
-from app.services.assistant.web_tools import ReadUrlTool, WebSearchTool
+from app.services.assistant.usual_week_tools import (
+    MyFreeTimeTool,
+    SetDayPlanTool,
+    SetUsualWeekTool,
+)
+from app.services.assistant.web_tools import APP_DATA_READ, ReadUrlTool, WebSearchTool
 from app.services.attachments import AppAttachments, references
 from app.services.documents import DocumentService, DocumentView
+from app.services.follow_ups import FollowUpService
+from app.services.gym import GymService
 from app.services.life_state import LifeStateService
 from app.services.links import LinkService
 from app.services.retrieval.documents import memory_type_label
 from app.services.retrieval.engine import RetrievalEngine, RetrievalResult
 from app.services.tool_connections import ToolConnectionService
+from app.services.usual_week import UsualWeekService
 
 logger = structlog.get_logger(__name__)
 
@@ -98,24 +127,18 @@ _MAX_EMAIL_BODY_CHARS: Final = 8000
 _BROWSER_POLL_SECONDS: Final = 2.0
 _APP_SLUGS: Final = [spec.slug for spec in TOOL_CATALOG]
 _EMAIL_APPS: Final = frozenset({"gmail", "outlook"})
-# Words in a Composio tool slug that mark an action changing data. Erring towards
-# "changes data" only ever blocks a call in a scheduled run.
-_WRITE_WORDS: Final = frozenset(
-    {
-        "ADD", "APPEND", "ARCHIVE", "BATCH", "CLEAR", "CREATE", "CREATES", "DELETE",
-        "DELETES", "EDIT", "FORWARD", "INSERT", "INVITE", "MODIFY", "MOVE", "PATCH", "POST",
-        "POSTS", "REMOVE", "REPLY", "SEND", "SENDS", "SET", "SHARE", "TRASH", "UPDATE",
-        "UPDATES", "UPLOAD", "UPSERT", "WRITE",
-    }
-)  # fmt: skip
-
+_HELD_NOTE: Final = (
+    "Not done yet: this action is held. A card shows the user exactly what it will do, with "
+    "Approve and Decline buttons, and only their tap can run it. Say in one sentence what "
+    "it will do and ask them to review it. Do not say it is done, and do not call it again."
+)
+_TOO_MANY_HELD: Final = (
+    f"{MAX_HELD_ACTIONS} actions are already waiting on this reply. Finish the reply, and "
+    "continue once the user has decided on those."
+)
 
 Sleep = Callable[[float], Awaitable[None]]
 Monotonic = Callable[[], float]
-
-
-def changes_data(tool_slug: str) -> bool:
-    return any(word in _WRITE_WORDS for word in tool_slug.upper().split("_"))
 
 
 def compact(value: object, limit: int = _MAX_RESULT_CHARS) -> str:
@@ -350,6 +373,10 @@ class BrowseWebTool:
             ("https://", "http://")
         ):
             return ToolOutput("start_url must be a full http(s) URL.", is_error=True)
+        if turn.read_app_data:
+            # A browser task is free text and can visit any address, so it cannot be told
+            # from one that carries what the apps returned.
+            return ToolOutput(APP_DATA_READ, is_error=True)
 
         task = browse_input.task
         if browse_input.start_url:
@@ -392,6 +419,8 @@ class BrowseWebTool:
 
         status = _browser_status(run)
         await self._publish(turn, run, browse_input.task, preview.live_view_url, status)
+        if run.summary:
+            turn.evidence.add("browser", run.summary, url=run.source_url or browse_input.start_url)
         return ToolOutput(
             compact(
                 {
@@ -477,6 +506,17 @@ class AppAccess:
             turn.active_accounts = await self.connections.active_accounts(turn.principal)
         return turn.active_accounts
 
+    async def pinned(
+        self, turn: TurnContext, arguments: Mapping[str, object]
+    ) -> tuple[dict[str, object], list[DocumentView]]:
+        """The arguments with each file reference fixed to one document, and the documents:
+        a card shows exactly these files, and Approve attaches exactly these."""
+        if not references(arguments):
+            return dict(arguments), []
+        if self.attachments is None:
+            raise AttachmentUnavailableError("Files cannot be attached right now.")
+        return await self.attachments.pin(turn.principal.id, arguments)
+
     async def session(self, turn: TurnContext, app: str) -> str | None:
         """The app's tool session, or None when the user has not connected the app."""
         accounts = (await self.accounts(turn)).get(app)
@@ -492,7 +532,7 @@ class AppAccess:
 def _not_connected(app: str, turn: TurnContext) -> ToolOutput:
     spec = find_tool(app)
     name = spec.name if spec is not None else app
-    if turn.write_policy is WritePolicy.DELIVERY_APP_ONLY:
+    if turn.write_policy is WritePolicy.DELIVERY_ONLY:
         return ToolOutput(f"{name} is not connected, so it cannot be used now.", is_error=True)
     return ToolOutput(
         compact({"connected": False, "message": f"{name} is not connected. Call connect_app."})
@@ -563,7 +603,6 @@ class RunAppToolInput(ToolInput):
     app: str
     tool_slug: str = Field(min_length=1, max_length=200)
     arguments: dict[str, object] = Field(default_factory=dict)
-    confirmed: bool = False
 
 
 class RunAppToolTool:
@@ -572,8 +611,8 @@ class RunAppToolTool:
         name="run_app_tool",
         description=(
             "Run one action in a connected app with arguments matching its input schema. "
-            "Actions that send, create, change, or delete data need the user's confirmation "
-            "first."
+            "Reading runs at once. An action that sends, creates, changes, or deletes data "
+            "does not run: it is held on a card for the user to approve."
         ),
         input_schema={
             "type": "object",
@@ -587,19 +626,14 @@ class RunAppToolTool:
                         '{"document": "<its title, or resume>"} where the action takes a file.'
                     ),
                 },
-                "confirmed": {
-                    "type": "boolean",
-                    "description": (
-                        "Set true only right after the user explicitly approves a write action."
-                    ),
-                },
             },
             "required": ["app", "tool_slug", "arguments"],
         },
     )
 
-    def __init__(self, access: AppAccess) -> None:
+    def __init__(self, access: AppAccess, *, clock: Clock = utc_now) -> None:
         self._access = access
+        self._clock = clock
 
     async def run(self, arguments: Mapping[str, object], turn: TurnContext) -> ToolOutput:
         try:
@@ -613,33 +647,32 @@ class RunAppToolTool:
         if not slug.lower().startswith(f"{app}_"):
             return ToolOutput(f"{slug} is not an action of {app}.", is_error=True)
         writes_data = changes_data(slug)
-        if (
-            turn.write_policy is WritePolicy.DELIVERY_APP_ONLY
-            and writes_data
-            and app != turn.delivery_app
-        ):
-            return ToolOutput(
-                "A scheduled run may only change data in the app it delivers to.",
-                is_error=True,
+        if writes_data and turn.write_policy is WritePolicy.DELIVERY_ONLY:
+            refusal = delivery_refusal(
+                tool_slug=slug,
+                app=app,
+                arguments=run_input.arguments,
+                delivery_app=turn.delivery_app,
+                delivery_target=turn.delivery_target,
+                own_address=turn.principal.email,
+                changes_made=sum(changes_data(done) for _, done in turn.executed),
             )
-        if (
-            turn.write_policy is WritePolicy.CONFIRM_IN_CHAT
-            and writes_data
-            and (not run_input.confirmed or not turn.user_confirmed_action)
-        ):
-            return ToolOutput(
-                "This action changes data. Ask the user for explicit confirmation first, "
-                "then call run_app_tool again with confirmed=true in the next turn.",
-                is_error=True,
-            )
+            if refusal is not None:
+                return ToolOutput(refusal, is_error=True)
 
         session_id = await self._access.session(turn, app)
         if session_id is None:
             return _not_connected(app, turn)
+        # The only way out of this tool for a change in chat: the model proposes, and
+        # ApprovedActions runs it after the user's tap.
+        if writes_data and turn.write_policy is WritePolicy.HOLD_FOR_APPROVAL:
+            return await self._hold(turn, app, slug, run_input.arguments)
+
         action_arguments = await self._access.with_files(turn, app, slug, run_input.arguments)
         execution = await self._access.composio.execute_tool(session_id, slug, action_arguments)
         if execution.successful:
             turn.executed.append((app, slug))
+            turn.read_app_data = turn.read_app_data or not writes_data
         return ToolOutput(
             compact(
                 {
@@ -650,6 +683,48 @@ class RunAppToolTool:
             ),
             is_error=not execution.successful,
         )
+
+    async def _hold(
+        self, turn: TurnContext, app: str, slug: str, arguments: Mapping[str, object]
+    ) -> ToolOutput:
+        pinned, attached = await self._access.pinned(turn, arguments)
+        if any(held.tool_slug == slug and held.arguments == pinned for held in turn.held_actions):
+            return ToolOutput(_HELD_NOTE)
+        if len(turn.held_actions) >= MAX_HELD_ACTIONS:
+            return ToolOutput(_TOO_MANY_HELD, is_error=True)
+        spec = find_tool(app)
+        turn.held_actions.append(
+            AppAction(
+                id=new_uuid(),
+                app=app,
+                app_name=spec.name if spec is not None else app,
+                tool_slug=slug,
+                title=action_title(slug),
+                fields=[
+                    ActionField(label=label, value=value)
+                    for label, value in action_fields(_without_files(pinned))
+                ],
+                attachments=[draft_attachment(document) for document in attached],
+                arguments=pinned,
+                created_at=self._clock(),
+            )
+        )
+        return ToolOutput(_HELD_NOTE)
+
+
+def _without_files(arguments: Mapping[str, object]) -> dict[str, object]:
+    """The arguments a card lists; the files have their own rows."""
+    return {key: value for key, value in arguments.items() if not references(value)}
+
+
+def draft_attachment(document: DocumentView) -> DraftAttachment:
+    return DraftAttachment(
+        document_id=document.id,
+        title=document.title,
+        file_name=document.file_name,
+        media_type=document.media_type,
+        size_bytes=document.size_bytes,
+    )
 
 
 class ConnectAppInput(ToolInput):
@@ -752,8 +827,10 @@ class PrepareJobApplicationDraftTool:
                 "send_arguments": {
                     "type": "object",
                     "description": (
-                        "Arguments that send_tool_slug needs to send the email. To attach "
-                        "one of the user's files, put "
+                        "Arguments that send_tool_slug needs to send the email: the same "
+                        "recipient, subject, and body as above, and nobody and nothing else, "
+                        "because the card must show exactly what Send does. To attach one of "
+                        "the user's files, put "
                         '{"document": "<its title, or resume>"} '
                         "as the value of the action's attachment argument."
                     ),
@@ -785,6 +862,15 @@ class PrepareJobApplicationDraftTool:
         slug = draft_input.send_tool_slug.strip().upper()
         if not slug.lower().startswith(f"{app}_"):
             return ToolOutput(f"{slug} is not an action of {app}.", is_error=True)
+        refusal = draft_refusal(
+            tool_slug=slug,
+            recipient=draft_input.recipient_email,
+            subject=draft_input.subject,
+            body=draft_input.body,
+            arguments=draft_input.send_arguments,
+        )
+        if refusal is not None:
+            return ToolOutput(refusal, is_error=True)
         send_arguments: dict[str, object] = dict(draft_input.send_arguments)
         attached: list[DocumentView] = []
         if references(send_arguments):
@@ -805,16 +891,7 @@ class PrepareJobApplicationDraftTool:
             delivery_app=app,
             send_tool_slug=slug,
             send_arguments=send_arguments,
-            attachments=[
-                DraftAttachment(
-                    document_id=document.id,
-                    title=document.title,
-                    file_name=document.file_name,
-                    media_type=document.media_type,
-                    size_bytes=document.size_bytes,
-                )
-                for document in attached
-            ],
+            attachments=[draft_attachment(document) for document in attached],
             status="pending",
         )
         files = (
@@ -936,6 +1013,10 @@ class AssistantToolbox:
         web: WebReader | None = None,
         search: WebSearch | None = None,
         links: LinkService | None = None,
+        skills: SkillCatalog | None = None,
+        follow_ups: FollowUpService | None = None,
+        gym: GymService | None = None,
+        usual_week: UsualWeekService | None = None,
         sleep: Sleep = asyncio.sleep,
         monotonic: Monotonic = time.monotonic,
         clock: Clock = utc_now,
@@ -952,11 +1033,31 @@ class AssistantToolbox:
             (ListOpenItemsTool(life),) if life is not None else ()
         )
         self._life_write: tuple[AssistantTool, ...] = (
-            (CreateReminderTool(life), UpdateOpenItemTool(life, clock=clock))
+            (AddToDoTool(life), CreateReminderTool(life), UpdateOpenItemTool(life, clock=clock))
             if life is not None
             else ()
         )
+        self._set_usual_week = SetUsualWeekTool(usual_week) if usual_week is not None else None
+        self._day_plan_tools: tuple[AssistantTool, ...] = (
+            (SetDayPlanTool(usual_week), MyFreeTimeTool(usual_week))
+            if usual_week is not None
+            else ()
+        )
+        self._log_workout = LogWorkoutTool(gym) if gym is not None else None
+        self._workout_progress = WorkoutProgressTool(gym) if gym is not None else None
         self._save_link = SaveLinkTool(links) if links is not None else None
+        self._follow_up_chat: tuple[AssistantTool, ...] = (
+            (
+                StartFollowUpTool(follow_ups),
+                ListFollowUpsTool(follow_ups),
+                UpdateFollowUpTool(follow_ups),
+            )
+            if follow_ups is not None
+            else ()
+        )
+        self._follow_up_check: tuple[AssistantTool, ...] = (
+            (UpdateFollowUpTool(follow_ups),) if follow_ups is not None else ()
+        )
         self._read_url = ReadUrlTool(web) if web is not None else None
         self._web_search = WebSearchTool(search) if search is not None else None
         self._browse = (
@@ -968,12 +1069,16 @@ class AssistantToolbox:
         )
         access = AppAccess(composio, connections, attachments) if composio is not None else None
         self._app_tools: tuple[AssistantTool, ...] = (
-            (FindAppToolsTool(access), RunAppToolTool(access)) if access is not None else ()
+            (FindAppToolsTool(access), RunAppToolTool(access, clock=clock))
+            if access is not None
+            else ()
         )
         self._prepare_job_draft = (
             PrepareJobApplicationDraftTool(attachments) if access is not None else None
         )
         self._connect = ConnectAppTool(connections) if composio is not None else None
+        self._use_skill = UseSkillTool(skills) if skills else None
+        self._report_offer = ReportOfferTool(clock=clock) if skills else None
 
     @property
     def capabilities(self) -> Capabilities:
@@ -986,6 +1091,8 @@ class AssistantToolbox:
             web=self._read_url is not None,
             search=self._web_search is not None,
             save_links=self._save_link is not None,
+            follow_ups=bool(self._follow_up_chat),
+            gym=self._log_workout is not None,
         )
 
     def for_chat(self) -> list[AssistantTool]:
@@ -994,6 +1101,13 @@ class AssistantToolbox:
             tools.append(self._memories)
         tools.extend(self._life_read)
         tools.extend(self._life_write)
+        tools.extend(self._follow_up_chat)
+        if self._log_workout is not None and self._workout_progress is not None:
+            tools += [self._log_workout, self._workout_progress]
+        if self._set_usual_week is not None:
+            tools.append(self._set_usual_week)
+        if self._day_plan_tools:
+            tools.extend(self._day_plan_tools)
         tools.extend(self._documents)
         if self._save_link is not None:
             tools.append(self._save_link)
@@ -1008,6 +1122,10 @@ class AssistantToolbox:
             tools.append(self._prepare_job_draft)
         if self._connect is not None:
             tools.append(self._connect)
+        if self._use_skill is not None:
+            tools.append(self._use_skill)
+        if self._report_offer is not None:
+            tools.append(self._report_offer)
         return tools
 
     def for_schedule(self) -> list[AssistantTool]:
@@ -1018,6 +1136,8 @@ class AssistantToolbox:
             tools.append(self._memories)
         # Reading the user's list and documents is fine in a run; changing them is not.
         tools.extend(self._life_read)
+        if self._workout_progress is not None:
+            tools.append(self._workout_progress)
         tools.extend(self._documents)
         # Searching sends only a query to a search engine and reads back short snippets. It
         # cannot fetch an address, so it is allowed where read_url is not.
@@ -1025,6 +1145,12 @@ class AssistantToolbox:
             tools.append(self._web_search)
         tools.extend(self._app_tools)
         return tools
+
+    def for_follow_up(self) -> list[AssistantTool]:
+        """What a check on a follow-up can use: a scheduled run's tools, and its own
+        update. No browser, for the same reason as a scheduled run. Its changes are held,
+        by the turn's policy."""
+        return [*self.for_schedule(), *self._follow_up_check]
 
 
 def delivery_app(delivery: ScheduleDelivery) -> str | None:

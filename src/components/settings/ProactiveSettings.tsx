@@ -1,7 +1,7 @@
 /**
  * ProactiveSettings Component
  *
- * The Notifications screen's settings for what Cooper sends on its own, as inset-grouped
+ * The Notifications screen's settings for what Zoop sends on its own, as inset-grouped
  * sections, each explained in its footer:
  *
  * - Daily brief: on or off, and at what time (local). Turning it on also saves the
@@ -17,7 +17,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { MarkdownText } from '@/components/chat/MarkdownText';
 import { TimeField } from '@/components/tasks/DateTimeFields';
 import { AppSwitch, AppText, BottomSheet, Card, ListRow, ListSection } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { ScreenMargin } from '@/constants/theme';
 import { showToast } from '@/context/ToastContext';
 import { getErrorMessage, isAbortError } from '@/lib/api/client';
@@ -29,6 +29,8 @@ import { deviceTimezone } from '@/lib/formatSchedule';
 const DEFAULT_QUIET = { start: '22:00', end: '07:00' };
 
 export function ProactiveSettings() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -210,6 +212,7 @@ export function ProactiveSettings() {
  * own line when it grows (iOS shows its spinner inline).
  */
 function TimeRow({ label, children }: { label: string; children: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.timeRow}>
       <AppText variant="body" style={styles.timeLabel}>
@@ -220,7 +223,7 @@ function TimeRow({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   standalone: {
     marginHorizontal: ScreenMargin * 2,
     marginBottom: 28,
@@ -246,6 +249,6 @@ const styles = StyleSheet.create({
   previewSpinner: {
     marginVertical: 32,
   },
-});
+}));
 
 export default ProactiveSettings;

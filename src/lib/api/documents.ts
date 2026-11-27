@@ -1,7 +1,7 @@
 /**
- * Documents API: files the user uploads for Cooper to read when relevant, such as a resume.
- * The text and the file are kept, so Cooper can also attach the file to an email; deleting
- * one removes both, and Cooper can no longer read or send it.
+ * Documents API: files the user uploads for Zoop to read when relevant, such as a resume.
+ * The text and the file are kept, so Zoop can also attach the file to an email; deleting
+ * one removes both, and Zoop can no longer read or send it.
  */
 
 import { apiRequest } from '@/lib/api/client';

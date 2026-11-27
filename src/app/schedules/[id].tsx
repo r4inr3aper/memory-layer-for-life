@@ -1,11 +1,8 @@
 /**
- * Schedule Detail Screen ('/schedules/[id]')
+ * Routine Screen ('/schedules/[id]')
  *
- * One schedule: when it runs (in its own timezone), where results go, the task it runs,
- * and every run, including slots that were skipped and why. From here the user runs it
- * now, pauses or resumes it, edits it (Edit in the bar), cancels it, or deletes it with
- * its history. The schedule's title is the large title; the run history is one inset group
- * drawn by the list's rows, so it can page in as the user scrolls.
+ * One routine, read top to bottom: when it runs, large, with a switch; what it does; Run
+ * now; where results go; and what it did, newest first. Edit is in the bar, Delete at the end.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,10 +11,10 @@ import Animated from 'react-native-reanimated';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  AppSwitch,
   AppText,
   Button,
   EmptyState,
-  LargeTitle,
   ListRow,
   ListSection,
   PressableScale,
@@ -25,7 +22,7 @@ import {
   useScrollY,
 } from '@/components/ui';
 import { ScheduleFormModal } from '@/components/tasks/ScheduleFormModal';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline, Radius, ScreenMargin, continuous } from '@/constants/theme';
 import { showToast } from '@/context/ToastContext';
 import { useRequireSession } from '@/hooks/useRequireSession';
@@ -38,33 +35,36 @@ import {
   updateScheduleStatus,
   waitForScheduleRun,
 } from '@/lib/api/schedules';
-import { ensureMainThread } from '@/lib/api/threads';
+import { listThreads } from '@/lib/api/threads';
 import type { Schedule, ScheduleRun, ScheduleStatus } from '@/lib/api/types';
 import { confirmAsync } from '@/lib/dialogs';
-import { formatLocalDateTime, formatScheduleRule, formatTimezone } from '@/lib/formatSchedule';
+import { bigTime, deviceTimezone, formatScheduleRule, formatTimezone, nextRunShort } from '@/lib/formatSchedule';
 import { formatRelativeTime } from '@/lib/formatTime';
 import { openChatThread } from '@/lib/navigation';
 import { DELIVERY_OPTIONS } from '@/lib/scheduleForm';
+import { Hues } from '@/constants/colors';
 
 const RUNS_PAGE_LIMIT = 20;
 
-type Action = 'run' | 'toggle' | 'cancel' | 'delete';
+type Action = 'run' | 'toggle' | 'delete';
 
 const STATUS_LABEL: Record<ScheduleStatus, string> = {
-  active: 'Active',
+  active: 'On',
   paused: 'Paused',
-  cancelled: 'Cancelled',
-  completed: 'Completed',
+  cancelled: 'Stopped',
+  completed: 'Finished',
 };
 
 const RUN_STATUS: Record<ScheduleRun['status'], { label: string; color: string }> = {
-  running: { label: 'Running', color: Colors.tint },
-  succeeded: { label: 'Done', color: Colors.systemGreen },
-  failed: { label: 'Failed', color: Colors.systemRed },
-  skipped: { label: 'Skipped', color: Colors.systemOrange },
+  running: { label: 'Running', color: Hues.blue },
+  succeeded: { label: 'Done', color: Hues.green },
+  failed: { label: 'Failed', color: Hues.red },
+  skipped: { label: 'Skipped', color: Hues.orange },
 };
 
 export default function ScheduleDetailScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const hasSession = useRequireSession();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -103,8 +103,8 @@ export default function ScheduleDetailScreen() {
             setStatus('missing');
             return;
           }
-          console.error('Failed to load the schedule:', error);
-          setErrorMessage(getErrorMessage(error, 'Could not load this schedule'));
+          console.error('Failed to load the routine:', error);
+          setErrorMessage(getErrorMessage(error, 'Could not load this routine'));
           setStatus((current) => (current === 'ready' ? current : 'error'));
         });
     },
@@ -188,42 +188,29 @@ export default function ScheduleDetailScreen() {
       showToast(next === 'paused' ? 'Paused' : 'Resumed');
     });
 
-  const handleCancel = () =>
-    act('cancel', async () => {
-      if (!schedule) return;
-      const confirmed = await confirmAsync({
-        title: 'Cancel this schedule?',
-        message: 'It will never run again. You can still see its history, or delete it.',
-        confirmText: 'Cancel schedule',
-        destructive: true,
-      });
-      if (!confirmed) return;
-      setSchedule(await updateScheduleStatus(schedule.id, 'cancelled'));
-      showToast('Schedule cancelled');
-    });
-
   const handleDelete = () =>
     act('delete', async () => {
       if (!schedule) return;
       const confirmed = await confirmAsync({
-        title: 'Delete this schedule?',
-        message:
-          'The schedule and its run history will be deleted. Results already posted stay in ' +
-          "your chat. This can't be undone.",
+        title: 'Delete this routine?',
+        message: "It stops for good and its history goes. Results already in its chat stay. This can't be undone.",
         confirmText: 'Delete',
         destructive: true,
       });
       if (!confirmed) return;
       await deleteSchedule(schedule.id);
-      showToast('Schedule deleted');
+      showToast('Routine deleted');
       if (router.canGoBack()) router.back();
       else router.replace('/(tabs)/tasks');
     });
 
-  const openRunInChat = async () => {
+  /** A routine posts into a chat of its own, made with its first result. */
+  const openRoutineChat = async () => {
     try {
-      const threadId = schedule?.source_thread_id ?? (await ensureMainThread()).id;
-      openChatThread(threadId);
+      const chats = await listThreads({ kind: 'routine', limit: 100 });
+      const own = chats.items.find((thread) => thread.scheduled_task_id === schedule?.id);
+      if (own) openChatThread(own.id);
+      else showToast('Its chat starts with its first result');
     } catch (error) {
       showToast(getErrorMessage(error, 'Could not open the chat'));
     }
@@ -242,11 +229,7 @@ export default function ScheduleDetailScreen() {
       busy={busy}
       onRunNow={handleRunNow}
       onTogglePause={handleTogglePause}
-      onCancel={handleCancel}
-      onDelete={handleDelete}
-      onOpenSource={
-        schedule.source_thread_id ? () => openChatThread(schedule.source_thread_id!) : null
-      }
+      onOpenChat={runsTotal > 0 ? () => void openRoutineChat() : null}
       runsTotal={runsTotal}
     />
   ) : null;
@@ -254,7 +237,7 @@ export default function ScheduleDetailScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
       <ScreenHeader
-        title={isReady ? schedule.title : 'Schedule'}
+        title={isReady ? schedule.title : 'Routine'}
         fallbackHref="/(tabs)/tasks"
         scrollY={isReady ? scrollY : undefined}
         right={
@@ -276,7 +259,7 @@ export default function ScheduleDetailScreen() {
         <ActivityIndicator style={styles.spinner} color={Colors.secondaryLabel} />
       ) : status === 'missing' ? (
         <EmptyState
-          title="This schedule no longer exists"
+          title="This routine no longer exists"
           message="It may have been deleted."
           style={styles.centered}
         />
@@ -305,21 +288,33 @@ export default function ScheduleDetailScreen() {
               isLast={index === runs.length - 1}
               isExpanded={expandedRunId === item.id}
               onToggle={() => setExpandedRunId((current) => (current === item.id ? null : item.id))}
-              onOpenInChat={item.chat_message_id ? openRunInChat : null}
+              onOpenInChat={item.chat_message_id ? () => void openRoutineChat() : null}
             />
           )}
           ItemSeparatorComponent={RunSeparator}
           ListEmptyComponent={
             <View style={[styles.runCell, styles.runFirst, styles.runLast, styles.noRuns]}>
               <AppText variant="subheadline" color="secondary">
-                No runs yet. Run it now to try it out.
+                Nothing yet. Run it now to see what it does.
               </AppText>
             </View>
           }
           ListFooterComponent={
-            isLoadingMore ? (
-              <ActivityIndicator style={styles.spinner} color={Colors.secondaryLabel} />
-            ) : undefined
+            <>
+              {isLoadingMore ? (
+                <ActivityIndicator style={styles.spinner} color={Colors.secondaryLabel} />
+              ) : null}
+              <ListSection style={styles.deleteSection}>
+                <ListRow
+                  title="Delete routine"
+                  destructive
+                  action
+                  accessory={busy === 'delete' ? <ActivityIndicator size="small" color={Colors.secondaryLabel} /> : undefined}
+                  disabled={busy !== null && busy !== 'delete'}
+                  onPress={handleDelete}
+                />
+              </ListSection>
+            </>
           }
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.4}
@@ -353,117 +348,92 @@ function ScheduleSummary({
   runsTotal,
   onRunNow,
   onTogglePause,
-  onCancel,
-  onDelete,
-  onOpenSource,
+  onOpenChat,
 }: {
   schedule: Schedule;
   busy: Action | null;
   runsTotal: number;
   onRunNow: () => void;
   onTogglePause: () => void;
-  onCancel: () => void;
-  onDelete: () => void;
-  onOpenSource: (() => void) | null;
+  onOpenChat: (() => void) | null;
 }) {
-  const isCancelled = schedule.status === 'cancelled';
+  const styles = useStyles();
   const canPause = schedule.status === 'active' || schedule.status === 'paused';
+  const isLive = schedule.status === 'active';
+  const { time, suffix } = bigTime(schedule.local_time);
   const delivery =
     DELIVERY_OPTIONS.find((option) => option.value === schedule.delivery)?.label ?? 'Chat';
-  const nextRun = schedule.next_run_local
-    ? `${formatLocalDateTime(schedule.next_run_local)} (${formatTimezone(schedule.timezone)})`
-    : schedule.status === 'completed'
-      ? 'None: it has run'
-      : schedule.status === 'cancelled'
-        ? 'None: cancelled'
-        : 'When resumed';
-  // Another action in flight blocks this one; its own row keeps a spinner instead.
-  const blocked = (action: Action) => busy !== null && busy !== action;
-  const spinner = (action: Action) =>
-    busy === action ? <ActivityIndicator size="small" color={Colors.secondaryLabel} /> : undefined;
+  const otherTimezone = schedule.timezone !== deviceTimezone();
+  const status =
+    isLive && schedule.next_run_local
+      ? `Next: ${nextRunShort(schedule.next_run_local)}`
+      : STATUS_LABEL[schedule.status];
 
   return (
     <View>
-      <LargeTitle title={schedule.title} subtitle={STATUS_LABEL[schedule.status]} />
+      <View style={styles.top}>
+        <View style={[styles.timeRow, !isLive && styles.dim]}>
+          <View style={styles.time}>
+            <AppText display="poster">{time}</AppText>
+            {suffix ? (
+              <AppText variant="title3" weight="700" color="secondary">
+                {suffix}
+              </AppText>
+            ) : null}
+          </View>
+          {canPause ? (
+            <AppSwitch
+              value={isLive}
+              onValueChange={onTogglePause}
+              disabled={busy !== null}
+              accessibilityLabel={`${schedule.title} on`}
+            />
+          ) : null}
+        </View>
+        <AppText variant="title2" weight="700">
+          {schedule.title}
+        </AppText>
+        <AppText variant="subheadline" color="secondary">
+          {`${formatScheduleRule(schedule)}${otherTimezone ? ` · ${formatTimezone(schedule.timezone)}` : ''}`}
+        </AppText>
+        <AppText variant="subheadline" color={isLive ? 'tint' : 'secondary'} weight="600">
+          {status}
+        </AppText>
+        {schedule.status !== 'cancelled' ? (
+          <Button
+            title={busy === 'run' ? 'Running…' : 'Run now'}
+            variant="filled"
+            size="large"
+            block
+            loading={busy === 'run'}
+            disabled={busy !== null && busy !== 'run'}
+            onPress={onRunNow}
+            analyticsId="routine_run"
+            containerStyle={styles.runNow}
+          />
+        ) : null}
+      </View>
 
-      <ListSection>
-        <DetailRow label="When" value={formatScheduleRule(schedule)} />
-        <DetailRow
-          label="Timezone"
-          value={`${formatTimezone(schedule.timezone)} (${schedule.timezone})`}
-        />
-        <DetailRow
-          label="Next run"
-          value={canPause && schedule.status === 'paused' ? 'Paused' : nextRun}
-        />
-        <DetailRow
-          label="Results go to"
-          value={schedule.delivery_target ? `${delivery} · ${schedule.delivery_target}` : delivery}
-        />
-      </ListSection>
-
-      <ListSection header="Task">
+      <ListSection header="What it does">
         <View style={styles.taskCell}>
           <AppText variant="body">{schedule.task}</AppText>
         </View>
-        {onOpenSource ? <ListRow title="Open the chat it came from" onPress={onOpenSource} /> : null}
       </ListSection>
 
       <ListSection>
         <ListRow
-          title="Run now"
-          action
-          accessory={spinner('run')}
-          disabled={isCancelled || blocked('run')}
-          onPress={onRunNow}
-        />
-        {canPause ? (
-          <ListRow
-            title={schedule.status === 'active' ? 'Pause' : 'Resume'}
-            action
-            accessory={spinner('toggle')}
-            disabled={blocked('toggle')}
-            onPress={onTogglePause}
-          />
-        ) : null}
-      </ListSection>
-
-      <ListSection>
-        {canPause ? (
-          <ListRow
-            title="Cancel schedule"
-            destructive
-            action
-            accessory={spinner('cancel')}
-            disabled={blocked('cancel')}
-            onPress={onCancel}
-          />
-        ) : null}
-        <ListRow
-          title="Delete schedule"
-          destructive
-          action
-          accessory={spinner('delete')}
-          disabled={blocked('delete')}
-          onPress={onDelete}
+          title="Results go to"
+          value={schedule.delivery === 'chat' ? 'Its own chat' : schedule.delivery_target ?? delivery}
+          accessory={onOpenChat ? 'chevron' : 'none'}
+          onPress={onOpenChat ?? undefined}
         />
       </ListSection>
 
-      <AppText variant="footnote" color="secondary" style={styles.historyHeader}>
-        {`History${runsTotal ? ` · ${runsTotal}` : ''}`.toUpperCase()}
-      </AppText>
-    </View>
-  );
-}
-
-/** A label over its value, as iOS shows details that can run long. */
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailCell}>
-      <AppText variant="footnote" color="secondary">
-        {label}
-      </AppText>
-      <AppText variant="body">{value}</AppText>
+      {runsTotal > 0 ? (
+        <AppText variant="footnote" color="secondary" style={styles.historyHeader}>
+          {`WHAT IT DID · ${runsTotal}`}
+        </AppText>
+      ) : null}
     </View>
   );
 }
@@ -484,6 +454,7 @@ function RunRow({
   onToggle: () => void;
   onOpenInChat: (() => void) | null;
 }) {
+  const styles = useStyles();
   const [pressed, setPressed] = useState(false);
   const state = RUN_STATUS[run.status];
   const text = run.status === 'succeeded' ? run.summary : run.error_message;
@@ -534,6 +505,7 @@ function RunRow({
 
 /** The hairline between runs, inset from the group's leading edge like ListSection's. */
 function RunSeparator() {
+  const styles = useStyles();
   return (
     <View style={styles.separatorTrack}>
       <View style={styles.separator} />
@@ -541,7 +513,7 @@ function RunSeparator() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -558,6 +530,31 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingBottom: 32,
+  },
+  top: {
+    marginHorizontal: ScreenMargin + 4,
+    marginTop: 4,
+    marginBottom: 8,
+    gap: 4,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  time: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  dim: {
+    opacity: 0.45,
+  },
+  runNow: {
+    marginTop: 14,
+  },
+  deleteSection: {
+    marginTop: 24,
   },
   detailCell: {
     paddingHorizontal: 16,
@@ -635,4 +632,4 @@ const styles = StyleSheet.create({
     marginLeft: 16,
     backgroundColor: Colors.separator,
   },
-});
+}));

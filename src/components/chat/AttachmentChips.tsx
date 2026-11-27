@@ -6,7 +6,7 @@
  */
 
 import { AppText, IconButton } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Radius, continuous } from '@/constants/theme';
 import type { PendingAttachment } from '@/lib/attachmentPicker';
 import { formatFileSize } from '@/lib/attachments';
@@ -14,6 +14,7 @@ import { Cancel01Icon, Image01Icon, Pdf01Icon } from '@hugeicons/core-free-icons
 import { HugeiconsIcon } from '@hugeicons/react-native';
 import React from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
+import { usePagerLock } from '@/context/PagerLock';
 
 export interface AttachmentChipsProps {
   attachments: PendingAttachment[];
@@ -21,12 +22,16 @@ export interface AttachmentChipsProps {
 }
 
 export function AttachmentChips({ attachments, onRemove }: AttachmentChipsProps) {
+  const styles = useStyles();
+  const pagerLock = usePagerLock();
+  const Colors = usePalette();
   if (attachments.length === 0) {
     return null;
   }
 
   return (
     <ScrollView
+      {...pagerLock}
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
@@ -57,6 +62,7 @@ export function AttachmentChips({ attachments, onRemove }: AttachmentChipsProps)
             style={styles.removeBtn}
             onPress={() => onRemove(attachment.id)}
             accessibilityLabel={`Remove ${attachment.name}`}
+            analyticsId="remove_attachment"
           />
         </View>
       ))}
@@ -64,7 +70,7 @@ export function AttachmentChips({ attachments, onRemove }: AttachmentChipsProps)
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   scroll: {
     flexGrow: 0,
     marginBottom: 8,
@@ -81,7 +87,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
     paddingVertical: 7,
     borderRadius: Radius.md,
-    backgroundColor: Colors.groupedBackground,
+    backgroundColor: Colors.chatCard,
   },
   chipText: {
     flexShrink: 1,
@@ -90,6 +96,6 @@ const styles = StyleSheet.create({
     // A step darker than the tile, so the button reads on it.
     backgroundColor: Colors.fill,
   },
-});
+}));
 
 export default AttachmentChips;

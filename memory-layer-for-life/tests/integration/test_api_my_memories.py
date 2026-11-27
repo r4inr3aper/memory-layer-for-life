@@ -550,7 +550,9 @@ async def test_failed_runs_are_visible_in_review_and_can_be_retried_by_their_own
     theirs = await assistant_api.client.post(
         f"{MEMORIES}/failed/{unit.run.id}/retry", headers=stranger
     )
-    mine = await assistant_api.client.post(f"{MEMORIES}/failed/{unit.run.id}/retry", headers=headers)
+    mine = await assistant_api.client.post(
+        f"{MEMORIES}/failed/{unit.run.id}/retry", headers=headers
+    )
 
     assert theirs.status_code == 404
     assert mine.status_code == 204
@@ -696,9 +698,9 @@ async def test_the_export_holds_everything_and_downloads_as_a_file(
     response = await assistant_api.client.get(f"{API}/me/export", headers=headers)
 
     assert response.status_code == 200, response.text
-    assert response.headers["content-disposition"].startswith('attachment; filename="muse-export-')
+    assert response.headers["content-disposition"].startswith('attachment; filename="zoop-export-')
     document = response.json()
-    assert (document["format"], document["version"]) == ("muse-export", 1)
+    assert (document["format"], document["version"]) == ("zoop-export", 1)
     assert document["account"]["id"] == str(principal.id)
     [exported] = document["memories"]
     assert (exported["content"], exported["sensitive"], exported["status"]) == (

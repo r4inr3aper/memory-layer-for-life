@@ -1,7 +1,9 @@
 import uuid
-from datetime import date, time
+from datetime import date, datetime, time
+from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, Date, Integer, String, Time
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Integer, Numeric, String, Time
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,11 +25,17 @@ class AppUser(Base, UpdateTimestampMixin):
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
+    # Set when the user closes their account (ADR-076): the row and everything they own stay,
+    # and nothing runs for them or signs in as them again.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # How the user personalized their assistant. Empty means the app's defaults.
     assistant_name: Mapped[str | None] = mapped_column(String(40), nullable=True)
     assistant_subtitle: Mapped[str | None] = mapped_column(String(60), nullable=True)
     assistant_icon: Mapped[str | None] = mapped_column(String(40), nullable=True)
     assistant_color: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # How it should sound (ADR-081). Null means the app's default manner.
+    persona: Mapped[dict[str, str] | None] = mapped_column(JSONB, nullable=True)
     # Push notifications for finished scheduled runs.
     notifications_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
@@ -39,6 +47,8 @@ class AppUser(Base, UpdateTimestampMixin):
     # This user's prompts per day, overriding ASSISTANT_DAILY_PROMPT_LIMIT. Set by an
     # operator, never by the app. Empty means the default; 0 means unlimited.
     daily_prompt_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Beside body weight in Gym (ADR-078).
+    height_cm: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
     # The user's IANA timezone, as the app last reported it. Empty: DEFAULT_TIMEZONE.
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # A daily brief at ``brief_time`` local time; ``last_brief_on`` is the local day the
@@ -67,6 +77,7 @@ class AppUser(Base, UpdateTimestampMixin):
             "daily_prompt_limit IS NULL OR daily_prompt_limit >= 0",
             name="non_negative_daily_prompt_limit",
         ),
+        CheckConstraint("height_cm IS NULL OR height_cm BETWEEN 50 AND 260", name="valid_height"),
         CheckConstraint(
             "(quiet_hours_start IS NULL) = (quiet_hours_end IS NULL)",
             name="quiet_hours_complete",

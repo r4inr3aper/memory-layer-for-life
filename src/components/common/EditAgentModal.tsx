@@ -1,19 +1,16 @@
 /**
  * EditAgentModal Component
  *
- * A sheet to personalize the agent, as iOS edits a contact: the avatar large at the top,
- * then the name, the avatar choices, and the accent color, with Cancel and Save in the
- * sheet's title bar.
+ * Name and avatar: the avatar large with the name under it, a row of faces to pick from, and
+ * an option to use a photo.
  *
  * Edits the saved agent profile (`AgentProfileContext`), which persists on the backend.
  */
 
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { HugeiconsIcon } from '@hugeicons/react-native';
-import { Tick02Icon } from '@hugeicons/core-free-icons';
-import { Colors } from '@/constants/colors';
-import { Radius, ScreenMargin, Typography, continuous } from '@/constants/theme';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
+import { ScreenMargin, Typography } from '@/constants/theme';
 import { AGENT_ICONS } from '@/constants/agentIcons';
 import { AGENT_NAME_MAX_LENGTH, useAgentProfile } from '@/context/AgentProfileContext';
 import { showToast } from '@/context/ToastContext';
@@ -31,20 +28,12 @@ export interface EditAgentModalProps {
   onClose: () => void;
 }
 
-const THEME_COLORS = [
-  Colors.primary,
-  Colors.avatarAccentIndigo,
-  Colors.avatarAccentEmerald,
-  Colors.avatarAccentAmber,
-  Colors.avatarAccentViolet,
-  Colors.avatarAccentRose,
-];
-
 export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose }) => {
+  const styles = useStyles();
+  const Colors = usePalette();
   const { profile, saveProfile, customAvatarUri, setCustomAvatar } = useAgentProfile();
   const [name, setName] = useState(profile.name);
   const [selectedIcon, setSelectedIcon] = useState(profile.icon);
-  const [selectedColor, setSelectedColor] = useState(profile.color);
   const [isSaving, setIsSaving] = useState(false);
   // undefined: the saved photo is unchanged; null: remove it; a string: a newly picked one.
   const [pendingPhoto, setPendingPhoto] = useState<string | null | undefined>(undefined);
@@ -70,7 +59,6 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
     if (visible) {
       setName(profile.name);
       setSelectedIcon(profile.icon);
-      setSelectedColor(profile.color);
       setPendingPhoto(undefined);
     }
   }
@@ -79,14 +67,13 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
     if (isSaving) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      showToast('Give your agent a name.');
+      showToast('Give it a name.');
       return;
     }
 
     const changes: Partial<AgentProfile> = {};
     if (trimmed !== profile.name) changes.name = trimmed;
     if (selectedIcon !== profile.icon) changes.icon = selectedIcon;
-    if (selectedColor !== profile.color) changes.color = selectedColor;
     if (Object.keys(changes).length === 0 && pendingPhoto === undefined) {
       onClose();
       return;
@@ -97,7 +84,7 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
       if (Object.keys(changes).length > 0) await saveProfile(changes);
       if (pendingPhoto !== undefined) await setCustomAvatar(pendingPhoto);
       haptic.success();
-      showToast('Agent updated');
+      showToast('Saved');
       onClose();
     } catch (error) {
       console.error('Failed to save the agent profile:', error);
@@ -113,7 +100,7 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
       visible={visible}
       onClose={onClose}
       dismissible={!isSaving}
-      title="Edit Agent"
+      title="Edit"
       leftAction={{ label: 'Cancel', onPress: onClose }}
       rightAction={{
         label: 'Save',
@@ -122,59 +109,28 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
         loading: isSaving,
       }}
       scrollable>
-      <View style={styles.avatarSection}>
-        <MascotAvatar size={88} icon={selectedIcon} imageUri={photoUri} color={selectedColor} />
-        <View style={styles.photoActions}>
-          <PressableScale
-            onPress={() => void handleChoosePhoto()}
-            accessibilityRole="button"
-            accessibilityLabel="Choose a photo from your files">
-            <AppText variant="subheadline" color="tint" weight="600">
-              {photoUri ? 'Change photo' : 'Choose photo'}
-            </AppText>
-          </PressableScale>
-          {photoUri ? (
-            <PressableScale
-              onPress={() => {
-                haptic.light();
-                setPendingPhoto(null);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Remove the photo">
-              <AppText variant="subheadline" color="destructive" weight="600">
-                Remove
-              </AppText>
-            </PressableScale>
-          ) : null}
-        </View>
-      </View>
-
-      {/* Name */}
-      <View style={[styles.group, continuous]}>
+      <View style={styles.hero}>
+        <MascotAvatar size={104} icon={selectedIcon} imageUri={photoUri} color={Colors.tint} />
         <TextInput
-          style={styles.input}
+          style={styles.name}
           value={name}
           onChangeText={setName}
-          placeholder="Agent name"
+          placeholder="Name"
           placeholderTextColor={Colors.placeholder}
           maxLength={AGENT_NAME_MAX_LENGTH}
           returnKeyType="done"
           onSubmitEditing={() => void handleSave()}
-          accessibilityLabel="Agent name"
+          accessibilityLabel="Name"
         />
       </View>
 
-      {/* Avatar */}
-      <AppText variant="footnote" color="secondary" style={styles.sectionHeader}>
-        AVATAR
-      </AppText>
-      <View style={[styles.group, styles.grid, continuous]}>
+      <View style={styles.options}>
         {AGENT_ICONS.map((icon) => {
           const isSelected = selectedIcon === icon.key && !photoUri;
           return (
             <Pressable
               key={icon.key}
-              style={[styles.avatarOption, continuous, isSelected && styles.avatarOptionSelected]}
+              style={[styles.option, isSelected && styles.optionSelected]}
               onPress={() => {
                 if (isSelected) return;
                 haptic.selection();
@@ -185,120 +141,64 @@ export const EditAgentModal: React.FC<EditAgentModalProps> = ({ visible, onClose
               accessibilityRole="button"
               accessibilityLabel={`${icon.label} avatar`}
               accessibilityState={{ selected: isSelected }}>
-              <MascotAvatar size={38} icon={icon.key} color={selectedColor} />
+              <MascotAvatar size={44} icon={icon.key} color={Colors.tint} />
             </Pressable>
           );
         })}
       </View>
 
-      {/* Color */}
-      <AppText variant="footnote" color="secondary" style={styles.sectionHeader}>
-        COLOR
-      </AppText>
-      <View style={[styles.group, styles.colorRow, continuous]}>
-        {THEME_COLORS.map((color) => {
-          const isSelected = selectedColor === color;
-          return (
-            <Pressable
-              key={color}
-              style={[styles.colorRing, isSelected && { borderColor: color }]}
-              onPress={() => {
-                if (isSelected) return;
-                haptic.selection();
-                setSelectedColor(color);
-              }}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Accent color"
-              accessibilityState={{ selected: isSelected }}>
-              <View style={[styles.colorDot, { backgroundColor: color }]}>
-                {isSelected ? (
-                  <HugeiconsIcon icon={Tick02Icon} size={16} color={Colors.white} strokeWidth={2.8} />
-                ) : null}
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
+      <PressableScale
+        onPress={() => void (photoUri ? setPendingPhoto(null) : handleChoosePhoto())}
+        accessibilityRole="button"
+        accessibilityLabel={photoUri ? 'Remove the photo' : 'Use a photo'}
+        style={styles.photo}>
+        <AppText variant="subheadline" weight="600" color={photoUri ? 'destructive' : 'tint'}>
+          {photoUri ? 'Remove photo' : 'Use a photo'}
+        </AppText>
+      </PressableScale>
     </BottomSheet>
   );
 };
 
-const styles = StyleSheet.create({
-  avatarSection: {
+const useStyles = makeStyles((Colors) => StyleSheet.create({
+  hero: {
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-    marginBottom: 20,
+    gap: 16,
+    paddingTop: 12,
+    paddingBottom: 24,
   },
-  photoActions: {
-    flexDirection: 'row',
-    gap: 24,
-    marginTop: 12,
-  },
-  group: {
-    marginHorizontal: ScreenMargin,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.secondaryGroupedBackground,
-    overflow: 'hidden',
-  },
-  input: {
-    ...Typography.body,
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+  name: {
+    ...Typography.title2,
+    fontWeight: '700',
+    textAlign: 'center',
+    alignSelf: 'stretch',
     color: Colors.label,
+    paddingVertical: 4,
+    marginHorizontal: ScreenMargin,
   },
-  sectionHeader: {
-    marginHorizontal: ScreenMargin + 16,
-    marginTop: 24,
-    marginBottom: 7,
-    letterSpacing: 0.2,
-  },
-  grid: {
+  options: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    padding: 12,
-  },
-  avatarOption: {
-    width: 52,
-    height: 52,
-    borderRadius: Radius.md,
-    alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.groupedBackground,
+    gap: 10,
+    paddingHorizontal: ScreenMargin,
+  },
+  option: {
+    padding: 3,
+    borderRadius: 26,
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  avatarOptionSelected: {
-    backgroundColor: Colors.tintFill,
+  optionSelected: {
     borderColor: Colors.tint,
   },
-  colorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginBottom: 12,
-  },
-  colorRing: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 2.5,
-    borderColor: 'transparent',
-    alignItems: 'center',
+  photo: {
+    alignSelf: 'center',
+    minHeight: 44,
     justifyContent: 'center',
+    marginTop: 12,
+    marginBottom: 8,
   },
-  colorDot: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+}));
 
 export default EditAgentModal;

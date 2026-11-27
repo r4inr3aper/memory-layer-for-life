@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import Clock, utc_now
 from app.db.session import transaction
+from app.domain.brand import PRODUCT_NAME
 from app.domain.enums import DevicePlatform
 from app.domain.errors import DomainError
 from app.domain.principal import Principal
@@ -64,10 +65,21 @@ class PushService:
         self._client = client
         self._clock = clock
 
-    async def register(self, principal: Principal, token: str, platform: DevicePlatform) -> None:
+    async def register(
+        self,
+        principal: Principal,
+        token: str,
+        platform: DevicePlatform,
+        *,
+        local_reminders: bool = False,
+    ) -> None:
         async with transaction(self._session_factory) as session:
             await PushTokenRepository(session).register(
-                principal.id, token, platform, now=self._clock()
+                principal.id,
+                token,
+                platform,
+                now=self._clock(),
+                local_reminders=local_reminders,
             )
 
     async def unregister(self, principal: Principal, token: str) -> None:
@@ -94,7 +106,9 @@ class PushService:
                     return
                 if notice.is_reminder and not user.reminders_enabled:
                     return
-                tokens = await PushTokenRepository(session).tokens_for(notice.user_id)
+                tokens = await PushTokenRepository(session).tokens_for(
+                    notice.user_id, reminders=notice.is_reminder
+                )
             if not tokens:
                 return
             receipt = await self._client.send(
@@ -125,7 +139,11 @@ def _title(notice: RunNotice) -> str:
 def _body(notice: RunNotice) -> str:
     text = " ".join((notice.text or "").split())
     if not text:
-        return "Open Muse to see the result." if notice.succeeded else "Open Muse to see why."
+        return (
+            f"Open {PRODUCT_NAME} to see the result."
+            if notice.succeeded
+            else f"Open {PRODUCT_NAME} to see why."
+        )
     return text
 
 

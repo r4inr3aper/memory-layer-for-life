@@ -50,14 +50,42 @@ def _clock_time(value: str) -> str:
     return text
 
 
+class StartOverRequest(StrictSchema):
+    confirm: Literal[True] = Field(description="Must be true. This cannot be undone.")
+
+
+class StartOverPreviewResponse(ResponseSchema):
+    memories: int
+    messages: int
+    chats: int
+    workouts: int = Field(description="Kept. Shown so the person can see their training is safe.")
+
+
+class StartOverResponse(ResponseSchema):
+    memories_deleted: int
+
+
+class PersonaBody(StrictSchema):
+    """How the assistant should sound. Tone only, and the note is checked (ADR-081)."""
+
+    vibe: Literal["balanced", "dry", "warm", "coach", "calm", "hype", "curious"] = "balanced"
+    length: Literal["short", "balanced", "full"] = "balanced"
+    humour: Literal["none", "light", "plenty"] = "light"
+    note: str = Field(default="", max_length=600, description="Checked, and kept under 300.")
+
+
 class MeResponse(ResponseSchema):
     id: uuid.UUID
     email: str | None
     display_name: str | None
-    assistant_name: str | None = Field(description="Null means the default, Cooper.")
+    is_owner: bool = Field(
+        default=False, description="Shows the owner console. The server still checks every call."
+    )
+    assistant_name: str | None = Field(description="Null means the default, Zoop.")
     assistant_subtitle: str | None
     assistant_icon: str | None
     assistant_color: str | None
+    persona: PersonaBody = Field(description="How it should sound. Defaults when never set.")
     notifications_enabled: bool
     memory_capture_enabled: bool = Field(description="Whether chats become memories.")
     timezone: str | None = Field(description="IANA timezone the app last reported.")
@@ -198,6 +226,9 @@ class AccountDeletionResponse(ResponseSchema):
 class RegisterPushTokenRequest(StrictSchema):
     token: str = Field(min_length=1, max_length=255, description="An Expo push token.")
     platform: DevicePlatform
+    local_reminders: bool = Field(
+        default=False, description="This device fires reminders itself; do not push them."
+    )
 
 
 class FeedbackRequest(StrictSchema):
@@ -221,12 +252,46 @@ class FeedbackResponse(ResponseSchema):
 # --- Threads and messages --------------------------------------------------------------
 
 
+class ThreadPreview(ResponseSchema):
+    """A chat's newest message, cut short, for the chat list."""
+
+    role: ChatRole
+    text: str
+    created_at: datetime
+
+
 class ThreadResponse(ResponseSchema):
     id: uuid.UUID
     kind: ThreadKind
     title: str
     created_at: datetime
     updated_at: datetime = Field(description="Moves forward with every new message.")
+    active_skill: str | None = Field(
+        default=None,
+        description="The skill the thread is in, kept for follow-ups. Lapses when idle.",
+    )
+    scheduled_task_id: uuid.UUID | None = Field(
+        default=None, description="For a routine chat, the routine it belongs to."
+    )
+    last_message: ThreadPreview | None = Field(
+        default=None, description="The newest message, in the chat list only."
+    )
+    message_count: int | None = Field(
+        default=None, description="How many messages the chat has, in the chat list only."
+    )
+
+
+class SkillResponse(ResponseSchema):
+    """A skill as the app lists it. The app draws its menu from this alone, so a new skill
+    appears without an app release."""
+
+    slug: str
+    title: str
+    tagline: str
+    icon: str = Field(description="A glyph key; the app has a fallback for one it lacks.")
+    placeholder: str = Field(description="What the message field says while the skill is on.")
+    examples: list[str] = Field(description="Prompts to try, tapped into the message field.")
+    apps: list[str] = Field(description="Names of the apps that make it better; none required.")
 
 
 class CreateThreadRequest(StrictSchema):
@@ -301,6 +366,14 @@ class SendMessageRequest(StrictSchema):
         default="UTC",
         description="IANA timezone of the user. Used for the time and for schedules.",
     )
+    skill: str | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "Slug of a skill from `GET /skills`, for this message and its follow-ups. "
+            "Without it, the thread's active skill continues. With it, `content` may be empty."
+        ),
+    )
 
     @field_validator("timezone")
     @classmethod
@@ -311,8 +384,8 @@ class SendMessageRequest(StrictSchema):
 
     @model_validator(mode="after")
     def needs_text_or_files(self) -> "SendMessageRequest":
-        if not self.content.strip() and not self.attachments:
-            raise ValueError("send text, files, or both")
+        if not self.content.strip() and not self.attachments and not self.skill:
+            raise ValueError("send text, files, or both, or name a skill")
         return self
 
 
@@ -391,6 +464,9 @@ class ScheduleResponse(ResponseSchema):
     delivery_target: str | None
     status: ScheduleStatus
     next_run_at: datetime | None
+    upcoming_runs: list[datetime] = Field(
+        default_factory=list, description="The next few times it runs, for the phone to alert."
+    )
     next_run_local: str | None = Field(
         description="The next run as YYYY-MM-DDTHH:MM in the schedule's timezone."
     )

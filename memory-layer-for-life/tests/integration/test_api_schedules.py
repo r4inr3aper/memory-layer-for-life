@@ -22,7 +22,7 @@ from tests.support.app_api import (
     confirmed_schedule,
     connect_app,
     disconnect_in_composio,
-    main_thread,
+    routine_thread,
     run_now,
 )
 from tests.support.assistant import call, new_principal, say
@@ -102,7 +102,7 @@ async def test_another_user_s_schedule_reads_as_missing(assistant_api: Assistant
 # --- Manual runs -----------------------------------------------------------------------
 
 
-async def test_a_manual_run_posts_its_result_to_the_thread_it_came_from(
+async def test_a_manual_run_posts_its_result_to_the_routine_s_own_chat(
     assistant_api: AssistantHarness,
 ) -> None:
     headers = assistant_api.sign_in(new_principal())
@@ -119,7 +119,7 @@ async def test_a_manual_run_posts_its_result_to_the_thread_it_came_from(
     assert "propose_schedule" not in [tool.name for tool in request.request.tools]
     assert "Deliver the result to: chat." in request.request.context
 
-    thread_id = await main_thread(assistant_api, headers)
+    thread_id = await routine_thread(assistant_api, headers, schedule["id"])
     messages = (
         await assistant_api.client.get(f"{API}/threads/{thread_id}/messages", headers=headers)
     ).json()["items"]
@@ -133,6 +133,10 @@ async def test_a_manual_run_posts_its_result_to_the_thread_it_came_from(
         "run_id": run["id"],
         "status": "succeeded",
     }
+    listed = (await assistant_api.client.get(f"{API}/threads?kind=routine", headers=headers)).json()
+    assert listed["items"][0]["last_message"]["text"] == (
+        "1. Story one. 2. Story two. 3. Story three."
+    )
     after = await schedule_of(assistant_api, headers, schedule["id"])
     assert (after["run_count"], after["last_run_status"]) == (1, "succeeded")
     assert after["next_run_at"] == schedule["next_run_at"]
@@ -150,7 +154,7 @@ async def test_a_failed_run_is_recorded_and_reported_in_chat(
     assert (run["status"], run["error_code"]) == ("failed", "ASSISTANT_MODEL_FAILED")
     after = await schedule_of(assistant_api, headers, schedule["id"])
     assert after["last_run_error"] == "The Anthropic API could not be reached."
-    thread_id = await main_thread(assistant_api, headers)
+    thread_id = await routine_thread(assistant_api, headers, schedule["id"])
     messages = (
         await assistant_api.client.get(f"{API}/threads/{thread_id}/messages", headers=headers)
     ).json()["items"]
@@ -487,7 +491,7 @@ async def test_an_invalid_schedule_is_refused(
     assert listing.json()["total"] == 0
 
 
-async def test_a_created_schedule_posts_its_results_to_the_main_thread(
+async def test_a_created_schedule_posts_its_results_to_its_own_chat(
     assistant_api: AssistantHarness,
 ) -> None:
     headers = assistant_api.sign_in(new_principal())
@@ -498,7 +502,7 @@ async def test_a_created_schedule_posts_its_results_to_the_main_thread(
 
     run = await run_now(assistant_api, headers, created.json()["id"])
 
-    thread_id = await main_thread(assistant_api, headers)
+    thread_id = await routine_thread(assistant_api, headers, created.json()["id"])
     messages = (
         await assistant_api.client.get(f"{API}/threads/{thread_id}/messages", headers=headers)
     ).json()["items"]
@@ -524,7 +528,7 @@ async def test_activity_lists_finished_runs_newest_first_with_where_they_went(
     activity = (await assistant_api.client.get(f"{API}/activity", headers=headers)).json()
     other = (await assistant_api.client.get(f"{API}/activity", headers=stranger)).json()
 
-    thread_id = await main_thread(assistant_api, headers)
+    thread_id = await routine_thread(assistant_api, headers, schedule["id"])
     assert activity["total"] == 2
     newest, oldest = activity["items"]
     assert (newest["run_id"], newest["status"], newest["summary"]) == (

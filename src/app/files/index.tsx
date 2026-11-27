@@ -38,7 +38,7 @@ import {
   ScreenHeader,
   useScrollY,
 } from '@/components/ui';
-import { Colors } from '@/constants/colors';
+import { makeStyles, usePalette } from '@/context/ThemeContext';
 import { Hairline, ScreenMargin, Typography } from '@/constants/theme';
 import { useAgentProfile } from '@/context/AgentProfileContext';
 import { showToast } from '@/context/ToastContext';
@@ -51,22 +51,25 @@ import { confirmAsync } from '@/lib/dialogs';
 import { pickDocument } from '@/lib/documentPicker';
 import { LINK_KINDS, displayUrl, documentMeta } from '@/lib/documents';
 import { haptic } from '@/lib/haptics';
+import { Hues } from '@/constants/colors';
 
 // iOS cannot present a sheet while another is still leaving, so the second waits.
 const AFTER_SHEET_MS = 380;
 
 const LINK_LOOK: Record<LinkKind, { icon: IconSvgElement; color: string }> = {
-  resume: { icon: Briefcase01Icon, color: Colors.systemGreen },
-  portfolio: { icon: PaintBoardIcon, color: Colors.systemPurple },
-  linkedin: { icon: Linkedin01Icon, color: Colors.systemBlue },
-  github: { icon: GithubIcon, color: Colors.iconDark },
-  website: { icon: Globe02Icon, color: Colors.systemTeal },
-  other: { icon: Link01Icon, color: Colors.systemGray },
+  resume: { icon: Briefcase01Icon, color: Hues.green },
+  portfolio: { icon: PaintBoardIcon, color: Hues.purple },
+  linkedin: { icon: Linkedin01Icon, color: Hues.blue },
+  github: { icon: GithubIcon, color: Hues.gray },
+  website: { icon: Globe02Icon, color: Hues.teal },
+  other: { icon: Link01Icon, color: Hues.gray },
 };
 
 type LinkEditor = { mode: 'add' } | { mode: 'edit'; link: SavedLink };
 
 export default function FilesScreen() {
+  const styles = useStyles();
+  const Colors = usePalette();
   const hasSession = useRequireSession();
   const router = useRouter();
   const { profile } = useAgentProfile();
@@ -232,7 +235,7 @@ export default function FilesScreen() {
                 <ListRow
                   key={document.id}
                   icon={File01Icon}
-                  iconColor={document.is_resume ? Colors.systemGreen : Colors.systemBlue}
+                  iconColor={document.is_resume ? Colors.systemGreen : Hues.blue}
                   title={document.title}
                   subtitle={
                     document.has_file
@@ -343,6 +346,8 @@ function LinkEditorSheet({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const styles = useStyles();
+  const Colors = usePalette();
   const editing = editor?.mode === 'edit' ? editor.link : null;
   const [prefilledFor, setPrefilledFor] = useState<LinkEditor | null>(null);
   const [url, setUrl] = useState('');
@@ -465,7 +470,7 @@ function LinkEditorSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.groupedBackground,
@@ -503,4 +508,4 @@ const styles = StyleSheet.create({
     marginLeft: 16,
     backgroundColor: Colors.separator,
   },
-});
+}));

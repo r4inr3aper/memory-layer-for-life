@@ -48,7 +48,11 @@ _URL: Final = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
 _URL_TRAILING: Final = ".,;:!?"
 # Evidence-style phrasing the extractor uses to stay faithful, which a list does not need.
 _TITLE_PREFIX: Final = re.compile(
-    r"^(?:task|reminder|note|question|open question|unclear note)(?:\s+as written)?\s*:\s*",
+    r"^(?:task|to\s?do|reminder|note to self|note|question|open question|unclear note|idea|"
+    r"random thought|shower thought|thought|goal|plan|decision|reflection|feeling|project|"
+    r"joke|quote|fact|story|insight|lesson|learning|tip|observation|memory|rant|mood|dream|"
+    r"wish|book|movie|film|song|recipe|link|article|show|series|anime|remainder)"
+    r"(?:\s+as written)?\s*[:\-\u2013]\s+",
     re.IGNORECASE,
 )
 _AS_WRITTEN: Final = re.compile(
@@ -116,12 +120,19 @@ def clean_title(text: str, *, max_chars: int = TITLE_MAX_CHARS) -> str:
     return line[:1].upper() + line[1:]
 
 
+def display_text(content: str) -> str:
+    """A memory's whole text as a person reads it: no "Joke:" in front, nothing about how
+    it was noted. The stored text does not change."""
+    text = _TITLE_PREFIX.sub("", _AS_WRITTEN.sub("", content).strip()).strip()
+    return text[:1].upper() + text[1:] if text else content
+
+
 def display_title(content: str, metadata: Mapping[str, Any]) -> str:
     """What a list shows for a memory: the extractor's title when it wrote one, otherwise
     the content without evidence-style phrasing."""
     title = metadata.get("title")
     if isinstance(title, str) and title.strip():
-        return clean_title(title)
+        return clean_title(_TITLE_PREFIX.sub("", title.strip()))
     text = _AS_WRITTEN.sub("", content)
     text = _TITLE_PREFIX.sub("", text.strip())
     return clean_title(text) or clean_title(content)

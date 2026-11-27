@@ -12,6 +12,8 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 export interface ActiveThread {
   id: string;
   kind: ThreadKind;
+  /** The chat's title, once known; the header shows it under Zoop's name. */
+  title?: string | null;
 }
 
 interface ChatSessionContextValue {
@@ -37,7 +39,11 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   // Keeps the same object when nothing changed, so consumers do not re-render.
   const setActiveThread = useCallback((thread: ActiveThread | null) => {
     setActiveThreadState((current) =>
-      current?.id === thread?.id && current?.kind === thread?.kind ? current : thread
+      current?.id === thread?.id &&
+      current?.kind === thread?.kind &&
+      (current?.title ?? null) === (thread?.title ?? null)
+        ? current
+        : thread
     );
   }, []);
 

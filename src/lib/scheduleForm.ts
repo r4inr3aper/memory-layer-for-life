@@ -252,9 +252,9 @@ function check(
   const target = values.deliveryTarget.trim();
 
   if (!title) {
-    errors.title = 'Give the schedule a title.';
+    errors.title = 'Give the routine a name.';
   } else if (title.length > SCHEDULE_TITLE_MAX_LENGTH) {
-    errors.title = `Keep the title under ${SCHEDULE_TITLE_MAX_LENGTH} characters.`;
+    errors.title = `Keep the name under ${SCHEDULE_TITLE_MAX_LENGTH} characters.`;
   }
 
   if (!task) {

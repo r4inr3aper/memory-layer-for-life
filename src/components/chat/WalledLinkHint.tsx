@@ -1,12 +1,12 @@
 /**
  * WalledLinkHint: shown above the composer when the message holds a link to a post that
- * needs a sign-in (LinkedIn, Instagram, ...). Cooper cannot open those from a link, so
+ * needs a sign-in (LinkedIn, Instagram, ...). Zoop cannot open those from a link, so
  * this offers the two ways to give it the post: paste its text, or attach a screenshot.
  */
 
 import { Button } from '@/components/ui/Button';
 import { AppText } from '@/components/ui/AppText';
-import { Colors } from '@/constants/colors';
+import { makeStyles } from '@/context/ThemeContext';
 import { Radius, continuous } from '@/constants/theme';
 import { ClipboardIcon, Image01Icon } from '@hugeicons/core-free-icons';
 import React from 'react';
@@ -21,6 +21,7 @@ export interface WalledLinkHintProps {
 }
 
 export function WalledLinkHint({ site, agentName, onPasteText, onAddScreenshot }: WalledLinkHintProps) {
+  const styles = useStyles();
   return (
     <View style={[styles.card, continuous]} accessibilityRole="summary">
       <AppText variant="subheadline" weight="600">
@@ -49,12 +50,12 @@ export function WalledLinkHint({ site, agentName, onPasteText, onAddScreenshot }
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((Colors) => StyleSheet.create({
   card: {
     marginBottom: 8,
     padding: 12,
     borderRadius: Radius.md,
-    backgroundColor: Colors.groupedBackground,
+    backgroundColor: Colors.chatCard,
     gap: 2,
   },
   body: {
@@ -65,6 +66,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-});
+}));
 
 export default WalledLinkHint;

@@ -166,6 +166,20 @@ async def accept_memories(
 
 
 @router.post(
+    "/review/remove",
+    response_model=AcceptMemoriesResponse,
+    responses={**_AUTH, **_INVALID},
+    summary="Set aside several memories waiting for review",
+    description="Ids that are not proposed memories of the user are skipped.",
+)
+async def remove_memories(
+    payload: AcceptMemoriesRequest, principal: PrincipalDep, memories: MemoryServiceDep
+) -> AcceptMemoriesResponse:
+    removed = await memories.retract_many(principal, payload.memory_ids)
+    return AcceptMemoriesResponse(accepted=removed)
+
+
+@router.post(
     "/review/dismiss",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={**_AUTH, **_MISSING, **_INVALID},
@@ -232,8 +246,7 @@ async def dismiss_held_back(
     responses={**_AUTH, 404: {"model": ErrorResponse, "description": "No such failed run"}},
     summary="Retry a failed memory save",
     description=(
-        "Queues the run again so the pipeline can retry extraction from the same source "
-        "messages."
+        "Queues the run again so the pipeline can retry extraction from the same source messages."
     ),
 )
 async def retry_failed_run(

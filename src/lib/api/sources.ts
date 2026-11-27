@@ -1,34 +1,10 @@
 /**
- * Memory Sources API: WhatsApp chat imports, photos and PDFs, and connected apps (Google
+ * Memory Sources API: photos and PDFs, and connected apps (Google
  * Calendar) whose items become memories.
  */
 
 import { apiRequest } from '@/lib/api/client';
-import type { ChatImport, FileMemoryResult, SourceApp, StartImportBody } from '@/lib/api/types';
-
-/** Reads an export (.txt or .zip, base64) and returns what importing it would mean. */
-export function previewImport(fileName: string, dataBase64: string): Promise<ChatImport> {
-  return apiRequest<ChatImport>('/me/imports/whatsapp', {
-    method: 'POST',
-    body: { file_name: fileName, data_base64: dataBase64 },
-  });
-}
-
-/** Queues the chat's conversations for the memory pipeline: one extraction each. */
-export function startImport(importId: string, body: StartImportBody): Promise<ChatImport> {
-  return apiRequest<ChatImport>(`/me/imports/${encodeURIComponent(importId)}/start`, {
-    method: 'POST',
-    body,
-  });
-}
-
-export function listImports(signal?: AbortSignal): Promise<ChatImport[]> {
-  return apiRequest<ChatImport[]>('/me/imports', { signal });
-}
-
-export function getImport(importId: string, signal?: AbortSignal): Promise<ChatImport> {
-  return apiRequest<ChatImport>(`/me/imports/${encodeURIComponent(importId)}`, { signal });
-}
+import type { ChatImportView, FileMemoryResult, SourceApp } from '@/lib/api/types';
 
 /** Reads a photo or PDF (one of today's prompts); memories follow in the background. */
 export function memoryFromFile(
@@ -58,4 +34,25 @@ export function syncSource(app: string): Promise<SourceApp> {
   return apiRequest<SourceApp>(`/me/sources/${encodeURIComponent(app)}/sync`, {
     method: 'POST',
   });
+}
+
+/** Reads the export and says what is in it. Nothing is processed until it is started. */
+export function previewWhatsAppImport(fileName: string, dataBase64: string): Promise<ChatImportView> {
+  return apiRequest<ChatImportView>('/me/imports/whatsapp', {
+    method: 'POST',
+    body: { file_name: fileName, data_base64: dataBase64 },
+    timeoutMs: 60_000,
+  });
+}
+
+export function startImport(id: string, me: string, maxConversations: number): Promise<ChatImportView> {
+  return apiRequest<ChatImportView>(`/me/imports/${encodeURIComponent(id)}/start`, {
+    method: 'POST',
+    body: { me, max_conversations: maxConversations },
+    timeoutMs: 120_000,
+  });
+}
+
+export function listImports(signal?: AbortSignal): Promise<ChatImportView[]> {
+  return apiRequest<ChatImportView[]>('/me/imports', { signal });
 }
